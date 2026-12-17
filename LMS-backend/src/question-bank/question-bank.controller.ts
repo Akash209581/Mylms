@@ -16,6 +16,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -82,6 +83,7 @@ export class CreateQuestionDto {
   @IsString() @IsOptional() expectedOutput?: string;
   @IsString() @IsOptional() explanation?: string;
   @IsString() @IsOptional() correctCode?: string;
+  @IsArray() @IsOptional() hints?: string[];
   @IsString() @IsOptional() domain?: string;
   @IsString() @IsOptional() description?: string;
   @IsNumber() @IsOptional() collegeId?: number; // SUPERADMIN can specify organization
@@ -212,7 +214,7 @@ export class QuestionBankController implements OnModuleInit {
       .where('q.status = :status', { status: QuestionStatus.PENDING_APPROVAL })
       .andWhere('(q.isActive IS NULL OR q.isActive = true)');
 
-    if (req.user?.role === UserRole.ADMIN && req.user?.collegeId) {
+    if (this.effectiveRole(req) === UserRole.ADMIN && req.user?.collegeId) {
       qb.andWhere('q.collegeId = :cid', { cid: req.user.collegeId });
     }
 
@@ -292,7 +294,7 @@ export class QuestionBankController implements OnModuleInit {
     @Query('page') page?: string,
     @Request() req?: any,
   ) {
-    const userRole = req?.user?.role;
+    const userRole = this.effectiveRole(req);
     const userCollegeId = req?.user?.collegeId;
     const userId = req?.user?.sub;
 
@@ -377,7 +379,7 @@ export class QuestionBankController implements OnModuleInit {
 
   @Get('stats')
   async getStats(@Request() req?: any) {
-    const userRole = req?.user?.role;
+    const userRole = this.effectiveRole(req);
     const userCollegeId = req?.user?.collegeId;
     const userId = req?.user?.sub;
 
@@ -464,8 +466,8 @@ export class QuestionBankController implements OnModuleInit {
   @Roles(UserRole.SUPERADMIN, UserRole.ADMIN, UserRole.INSTRUCTOR, UserRole.QUESTION_CREATOR)
   @UseInterceptors(FileInterceptor('file'))
   async bulkImport(@UploadedFile() file: any, @Request() req: any) {
-    const userRole = req.user?.role;
-    const userCollegeId = req.user?.collegeId;
+    const userRole = this.effectiveRole(req);
+    const userCollegeId = req?.user?.collegeId;
 
     // Validate user has collegeId (except SUPERADMIN and QUESTION_CREATOR who can import globally)
     if (userRole !== UserRole.SUPERADMIN && userRole !== UserRole.QUESTION_CREATOR && !userCollegeId) {
@@ -541,7 +543,7 @@ export class QuestionBankController implements OnModuleInit {
         return null;
       }
 
-      const userRole = req?.user?.role;
+      const userRole = this.effectiveRole(req);
       const userCollegeId = req?.user?.collegeId;
       const targetCollegeId = question.collegeId;
 
@@ -564,7 +566,7 @@ export class QuestionBankController implements OnModuleInit {
   @Roles(UserRole.SUPERADMIN, UserRole.ADMIN, UserRole.INSTRUCTOR, UserRole.QUESTION_CREATOR)
   async create(@Body() dto: CreateQuestionDto, @Request() req?: any) {
     try {
-      const userRole = req?.user?.role;
+      const userRole = this.effectiveRole(req);
       const userCollegeId = req?.user?.collegeId;
       const userId = req?.user?.sub;
 
@@ -659,7 +661,7 @@ export class QuestionBankController implements OnModuleInit {
       const question = await this.questionRepo.findOneBy({ id });
 
       if (!question) {
-        return { message: 'Question not found' };
+        throw new NotFoundException('Question not found');
       }
 
       const userRole = this.effectiveRole(req);
@@ -682,7 +684,7 @@ export class QuestionBankController implements OnModuleInit {
         dto.rejectionReason = undefined;
       } else if (userRole !== UserRole.SUPERADMIN) {
         if (!targetCollegeId) {
-          return { message: 'This question has no college assignment and can only be updated by SUPERADMIN' };
+          throw new ForbiddenException('This question has no college assignment and can only be updated by SUPERADMIN');
         }
 
         // ADMIN/INSTRUCTOR can update only within their college.
@@ -691,7 +693,7 @@ export class QuestionBankController implements OnModuleInit {
           userCollegeId,
           targetCollegeId,
         )) {
-          return { message: 'Cannot update question from different college' };
+          throw new ForbiddenException('Cannot update question from different college');
         }
       }
 
@@ -710,7 +712,7 @@ export class QuestionBankController implements OnModuleInit {
       }
 
       const nextText = dto.questionText ?? question.questionText;
-      const nextCollegeId = question.collegeId || userCollegeId || undefined;
+      const nextCollegeId = question.collegeId ?? undefined;
       await this.assertQuestionIsNew(nextType, nextText, nextCollegeId, id);
 
       // Sanitize payload to only valid Question entity columns to prevent TypeORM EntityPropertyNotFoundError
@@ -750,7 +752,7 @@ export class QuestionBankController implements OnModuleInit {
       return { message: 'Question not found' };
     }
 
-    const userRole = req?.user?.role;
+    const userRole = this.effectiveRole(req);
     const userCollegeId = req?.user?.collegeId;
     const userId = req?.user?.sub;
 

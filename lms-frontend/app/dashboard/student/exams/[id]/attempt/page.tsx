@@ -34,6 +34,12 @@ interface Question {
   constraints?: string
   allowedLanguages?: string[]
   codeSnippet?: string
+  blankCount?: number
+  matchingPairs?: Array<{ left?: string; right?: string }>
+  leftItems?: string[]
+  rightItems?: string[]
+  extraRightMatches?: string[]
+  jumbledStatements?: string[]
   sampleTestCases?: SampleTestCase[]
   hints?: {
     totalHints: number

@@ -6,6 +6,8 @@ import StudentReferenceShell from '@/components/layout/StudentReferenceShell'
 import { api } from '@/lib/api'
 import MarkdownRenderer from '@/components/editor/MarkdownRenderer'
 import { normalizeMcqLetter, optionTextForLetter } from '@/lib/mcq-answer'
+import FibStatement from '@/components/question-bank/FibStatement'
+import { RichMatchContent } from '@/components/question-bank/MatchItemInput'
 import Link from 'next/link'
 import { EmptyState, Loading } from '@/components/ui'
 import { ArrowLeft, BarChart3, Check, CheckCircle2, ChevronDown, Code2, Lightbulb, ListChecks, PieChart, X } from 'lucide-react'
@@ -165,9 +167,84 @@ export default function ExamResultPage() {
                     </span>
                   </div>
                   {showTitle && <p className="text-sm font-semibold role-text-primary mb-2">{title}</p>}
-                  {statement && <div className="mb-4"><MarkdownRenderer content={statement} className="text-sm role-text-primary" /></div>}
-                  {/* 1. Jumbled Code (JC) Review */}
-                  {q.type === 'JC' ? (
+                  {q.type !== 'FIB' && statement && (
+                    <div className="mb-4"><MarkdownRenderer content={statement} className="text-sm role-text-primary" /></div>
+                  )}
+                  {/* 0. Fill in the Blanks (FIB) Review */}
+                  {q.type === 'FIB' ? (
+                    (() => {
+                      let studentBlanks: string[] = []
+                      if (q.yourAnswer) {
+                        try {
+                          const parsed = JSON.parse(q.yourAnswer)
+                          studentBlanks = Array.isArray(parsed)
+                            ? parsed.map((v) => String(v ?? ''))
+                            : [String(q.yourAnswer)]
+                        } catch {
+                          studentBlanks = [String(q.yourAnswer)]
+                        }
+                      }
+                      const expectedBlanks: string[] = Array.isArray(q.blanks) ? q.blanks : []
+                      const totalBlanks = Math.max(expectedBlanks.length, studentBlanks.length, 1)
+
+                      return (
+                        <div className="space-y-4">
+                          {statement && (
+                            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800">
+                              <FibStatement
+                                statement={statement}
+                                mode="review"
+                                values={studentBlanks}
+                                expectedValues={expectedBlanks}
+                                theme="dark"
+                              />
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {Array.from({ length: totalBlanks }).map((_, bIdx) => {
+                              const givenVal = studentBlanks[bIdx] || ''
+                              const expectedVal = expectedBlanks[bIdx]
+                              const isBlankCorrect =
+                                expectedVal !== undefined &&
+                                givenVal.trim().toLowerCase() === String(expectedVal).trim().toLowerCase()
+
+                              return (
+                                <div
+                                  key={bIdx}
+                                  className={`p-3 rounded-xl border text-xs flex flex-col gap-1 ${
+                                    expectedVal === undefined
+                                      ? 'bg-slate-950/40 border-slate-800 text-slate-300'
+                                      : isBlankCorrect
+                                        ? 'bg-emerald-950/15 border-emerald-500/30 text-emerald-200'
+                                        : 'bg-rose-950/15 border-rose-500/30 text-rose-200'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between font-mono font-bold">
+                                    <span>Blank #{bIdx + 1}</span>
+                                    {expectedVal !== undefined && (
+                                      <span>{isBlankCorrect ? '✓ Correct' : '✗ Incorrect'}</span>
+                                    )}
+                                  </div>
+                                  <div className="font-mono">
+                                    <span className="text-slate-400">Your answer: </span>
+                                    <span className="font-semibold text-white">{givenVal || 'Skipped'}</span>
+                                  </div>
+                                  {expectedVal !== undefined && !isBlankCorrect && (
+                                    <div className="font-mono text-emerald-400">
+                                      <span>Expected: </span>
+                                      <span className="font-semibold">{expectedVal}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })()
+                  ) : /* 1. Jumbled Code (JC) Review */
+                  q.type === 'JC' ? (
                     <div className="space-y-3">
                       <div className="p-3.5 bg-slate-950/60 rounded-xl border border-slate-800 space-y-2">
                         <span className="text-xs font-mono font-bold text-slate-300 block">Your Arranged Statements:</span>
@@ -242,15 +319,15 @@ export default function ExamResultPage() {
                         }
 
                         return (
-                          <div className="grid gap-2">
+                          <div className="grid gap-3">
                             {pairs.map((p, pIdx) => {
-                              const chosen = studentMap[p.left.trim()]
-                              const isPairCorrect = chosen && chosen.trim().toLowerCase() === p.right.trim().toLowerCase()
+                              const chosen = studentMap[String(p.left || '').trim()]
+                              const isPairCorrect = chosen && chosen.trim().toLowerCase() === String(p.right || '').trim().toLowerCase()
 
                               return (
                                 <div
                                   key={pIdx}
-                                  className={`p-3 rounded-xl border text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                                  className={`p-3.5 rounded-xl border text-xs sm:text-sm space-y-2.5 ${
                                     isPairCorrect
                                       ? 'bg-emerald-950/15 border-emerald-500/30 text-slate-200'
                                       : chosen
@@ -258,24 +335,37 @@ export default function ExamResultPage() {
                                         : 'bg-slate-950/40 border-slate-800 text-slate-400'
                                   }`}
                                 >
-                                  <div className="flex items-center gap-2 font-medium">
-                                    <span className="w-5 h-5 rounded bg-slate-800 text-slate-400 text-xs flex items-center justify-center font-mono">
-                                      {pIdx + 1}
-                                    </span>
-                                    <span>{p.left}</span>
-                                  </div>
-
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-slate-500 text-xs">➔</span>
-                                    <span className={`font-semibold ${isPairCorrect ? 'text-emerald-400' : chosen ? 'text-rose-400' : 'text-slate-500'}`}>
-                                      {chosen || 'Unmatched'}
-                                    </span>
-                                    {!isPairCorrect && (
-                                      <span className="text-xs text-emerald-400 font-mono">
-                                        (Expected: {p.right})
+                                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                                    <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                                      <span className="w-5 h-5 rounded bg-slate-800 text-slate-400 text-xs flex items-center justify-center font-mono shrink-0 mt-0.5">
+                                        {pIdx + 1}
                                       </span>
-                                    )}
-                                    <span className="text-xs">{isPairCorrect ? '✓' : '✗'}</span>
+                                      <div className="flex-1 min-w-0 overflow-x-auto">
+                                        <RichMatchContent content={p.left || ''} theme="dark" />
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                                      <span className="text-slate-500 text-xs shrink-0 mt-1">➔</span>
+                                      <div className="flex-1 min-w-0 space-y-1.5 overflow-x-auto">
+                                        {chosen ? (
+                                          <div className={isPairCorrect ? 'text-emerald-300' : 'text-rose-300'}>
+                                            <RichMatchContent content={chosen} theme="dark" />
+                                          </div>
+                                        ) : (
+                                          <span className="text-slate-500 italic text-xs">Unmatched</span>
+                                        )}
+                                        {!isPairCorrect && p.right && (
+                                          <div className="pt-1.5 border-t border-slate-800/80">
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block mb-1">
+                                              Expected Match:
+                                            </span>
+                                            <RichMatchContent content={p.right} theme="dark" />
+                                          </div>
+                                        )}
+                                      </div>
+                                      <span className="text-xs shrink-0 mt-0.5">{isPairCorrect ? '✓' : '✗'}</span>
+                                    </div>
                                   </div>
                                 </div>
                               )

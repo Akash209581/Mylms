@@ -186,6 +186,54 @@ function evaluateSectionAQuestion(
     };
   }
 
+  // 2b. FILL IN THE BLANKS (FIB)
+  if (q.type === QuestionType.FIB) {
+    let studentBlanks: string[] = [];
+    try {
+      const parsed = JSON.parse(given);
+      if (Array.isArray(parsed)) {
+        studentBlanks = parsed.map((v) => String(v ?? '').trim());
+      } else {
+        studentBlanks = [String(given).trim()];
+      }
+    } catch {
+      studentBlanks = [String(given).trim()];
+    }
+
+    const expectedBlanks = Array.isArray(q.blanks)
+      ? q.blanks.map((b) => String(b ?? '').trim())
+      : [];
+    if (!expectedBlanks.length) {
+      return { isCorrect: false, score: 0 };
+    }
+
+    let matchedBlanks = 0;
+    const totalBlanks = expectedBlanks.length;
+    expectedBlanks.forEach((exp, idx) => {
+      const ans = (studentBlanks[idx] ?? '').trim();
+      if (ans && ans.toLowerCase() === exp.toLowerCase()) {
+        matchedBlanks++;
+      }
+    });
+
+    if (matchedBlanks === totalBlanks) {
+      return { isCorrect: true, score: Number(marks) };
+    }
+    if (matchedBlanks > 0) {
+      const partialRatio = matchedBlanks / totalBlanks;
+      return {
+        isCorrect: false,
+        score: Math.round(Number(marks) * partialRatio * 100) / 100,
+        details: { matchedBlanks, totalBlanks },
+      };
+    }
+
+    return {
+      isCorrect: false,
+      score: negativeMarkingEnabled ? -Number(negativeMarks || 0) : 0,
+    };
+  }
+
   // 3. Standard MCQ / OP / Default
   const isCorrect = isOptionCorrectForAttempt(given, q.correctAnswer, q.options, attemptOpts);
   if (isCorrect) {
@@ -242,7 +290,16 @@ function sanitizeQuestion(eq: ExamQuestion, unlockedIndices: number[] = [], cust
     return { ...base, options: customOptions || q.options, problemStatement: pStmt };
   }
   if (q.type === QuestionType.FIB) {
-    return { ...base, problemStatement: pStmt, blanks: q.blanks };
+    const placeholderCount = Math.max(
+      (pStmt.match(/\[BLANK\]/gi) || []).length,
+      (qText.match(/\[BLANK\]/gi) || []).length,
+    );
+    const blankCount = Math.max(
+      Array.isArray(q.blanks) ? q.blanks.length : 0,
+      placeholderCount,
+      1,
+    );
+    return { ...base, problemStatement: pStmt, blankCount };
   }
   if (q.type === QuestionType.MQ) {
     const leftItems = (q.matchingPairs || []).map(p => p.left);
@@ -800,6 +857,8 @@ export class ExamStudentService {
             formattedCorrectAnswer = q.correctCode || (q.jumbledStatements || []).join('\n');
           } else if (q.type === QuestionType.MQ) {
             formattedCorrectAnswer = (q.matchingPairs || []).map((p, idx) => `${idx + 1}. ${p.left} ➔ ${p.right}`).join('\n');
+          } else if (q.type === QuestionType.FIB) {
+            formattedCorrectAnswer = (q.blanks || []).join(', ');
           } else {
             const origLetter = normalizeMcqLetter(q.correctAnswer, q.options);
             const correctText = optionTextForLetter(origLetter, q.options) || q.correctAnswer;
@@ -819,6 +878,7 @@ export class ExamStudentService {
           codeSnippet: q.codeSnippet,
           programmingLanguage: q.programmingLanguage,
           options: attemptOpts,
+          blanks: exam.showCorrectAnswers && q.type === QuestionType.FIB ? q.blanks : undefined,
           matchingPairs: q.matchingPairs,
           jumbledStatements: q.jumbledStatements,
           yourAnswer: given || null,

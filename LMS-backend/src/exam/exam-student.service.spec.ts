@@ -288,4 +288,61 @@ describe('ExamStudentService timer and submit', () => {
       );
     });
   });
+
+  describe('FIB sanitization, evaluation, and result formatting', () => {
+    it('omits answer blanks on getAttempt and returns blankCount instead', async () => {
+      const { service, examRepo } = makeService();
+      const fibQuestion = {
+        id: 201,
+        type: 'FIB',
+        questionText: 'Complete the loop',
+        problemStatement: 'for (int i = 0; i [BLANK] n; i[BLANK]) {}',
+        blanks: ['<', '++'],
+        difficulty: 'EASY',
+      };
+      (service as any).eqRepo.find.mockResolvedValue([
+        { questionId: 201, section: 'A', sortOrder: 1, marks: 4, negativeMarks: 1, question: fibQuestion },
+      ]);
+      examRepo.findOneBy.mockResolvedValue({
+        id: 1, title: 'Midterm', durationMinutes: 60, status: ExamStatus.LIVE,
+      });
+
+      const full = await service.getAttempt(user, 10);
+      expect(full.questions).toHaveLength(1);
+      expect((full.questions[0] as any).blanks).toBeUndefined();
+      expect((full.questions[0] as any).blankCount).toBe(2);
+    });
+
+    it('evaluates multi-blank FIB answers with full and partial credit and returns expected blanks in results', async () => {
+      const fibQuestion = {
+        id: 201,
+        type: 'FIB',
+        questionText: 'Complete the loop',
+        problemStatement: 'for (int i = 0; i [BLANK] n; i[BLANK]) {}',
+        blanks: ['<', '++'],
+        difficulty: 'EASY',
+      };
+
+      const { service, examRepo } = makeService({
+        attempt: {
+          status: AttemptStatus.SUBMITTED,
+          mcqAnswers: { '201': JSON.stringify(['<', '--']) },
+        },
+        exam: { showResults: true, showCorrectAnswers: true, negativeMarking: false },
+      });
+      (service as any).eqRepo.find.mockResolvedValue([
+        { questionId: 201, section: 'A', sortOrder: 1, marks: 4, negativeMarks: 1, question: fibQuestion },
+      ]);
+      examRepo.findOneBy.mockResolvedValue({
+        id: 1, title: 'Midterm', durationMinutes: 60, showResults: true, showCorrectAnswers: true, negativeMarking: false,
+      });
+
+      const res: any = await service.result(user, 10);
+      expect(res.mcqDetails).toHaveLength(1);
+      expect(res.mcqDetails[0].correct).toBe(false);
+      expect(res.mcqDetails[0].earned).toBe(2); // 1 of 2 blanks = 50% of 4 marks
+      expect(res.mcqDetails[0].blanks).toEqual(['<', '++']);
+      expect(res.mcqDetails[0].correctAnswer).toBe('<, ++');
+    });
+  });
 });

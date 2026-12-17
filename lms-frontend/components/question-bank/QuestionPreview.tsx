@@ -2,6 +2,8 @@
 import React, { useState, useEffect } from 'react'
 import MarkdownRenderer from '@/components/editor/MarkdownRenderer'
 import { normalizeMcqLetter } from '@/lib/mcq-answer'
+import FibStatement from '@/components/question-bank/FibStatement'
+import { RichMatchContent } from '@/components/question-bank/MatchItemInput'
 
 interface QuestionPreviewProps {
     form: any
@@ -113,34 +115,24 @@ export default function QuestionPreview({ form, onClose }: QuestionPreviewProps)
                 )
 
 
-            case 'FIB':
+            case 'FIB': {
+                const fibBody = form.problemStatement?.trim() || form.questionText?.trim() || ''
                 return (
                     <div className="space-y-6">
-
-                        <div className="p-8 bg-gray-50 rounded-3xl border border-gray-100 shadow-inner">
-                            <p className="text-slate-800 text-xl leading-relaxed whitespace-pre-wrap">
-                                {((form.problemStatement || form.questionText) || '').split('[BLANK]').map((part: string, i: number, arr: any[]) => {
-                                    // Remove trailing underscores from text before blank
-                                    const cleanText = part.replace(/_+$/, '');
-                                    return (
-                                        <React.Fragment key={i}>
-                                            {cleanText}
-                                            {i < arr.length - 1 && (
-                                                <span className="inline-block min-w-[120px] border-b-2 border-primary-500 mx-1 text-primary-600 px-2 font-black text-center whitespace-nowrap align-baseline">
-                                                    {form.blanks?.[i] || ' ' }
-                                                </span>
-                                            )}
-                                        </React.Fragment>
-                                    );
-                                })}
-                            </p>
+                        <div className="p-6 sm:p-8 bg-gray-50 rounded-3xl border border-gray-200 shadow-inner">
+                            <FibStatement
+                                statement={fibBody}
+                                mode="preview"
+                                expectedValues={form.blanks || []}
+                                theme="light"
+                            />
                         </div>
 
                         <div className="bg-primary-50 p-5 rounded-2xl border border-primary-100">
                             <p className="text-xs text-primary-700 font-bold uppercase tracking-wider mb-3">Internal Validation Answer Key</p>
                             <div className="flex flex-wrap gap-2.5">
                                 {(form.blanks || []).map((b: string, i: number) => (
-                                    <span key={i} className="px-4 py-1.5 bg-white text-primary-600 rounded-xl text-sm font-bold border border-primary-200 shadow-sm">
+                                    <span key={i} className="px-4 py-1.5 bg-white text-primary-600 rounded-xl text-sm font-bold border border-primary-200 shadow-sm font-mono">
                                         {i + 1}: {b}
                                     </span>
                                 ))}
@@ -150,6 +142,7 @@ export default function QuestionPreview({ form, onClose }: QuestionPreviewProps)
                         <QuestionExplanationToggle explanation={form.explanation} />
                     </div>
                 )
+            }
 
             case 'MQ':
                 // Combine all right side items (correct matches + distractors)
@@ -174,22 +167,26 @@ export default function QuestionPreview({ form, onClose }: QuestionPreviewProps)
                             </div>
                         )}
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
                             <div className="space-y-4">
                                 <h4 className="text-slate-400 text-xs font-bold uppercase tracking-widest mb-2 px-2">Column A</h4>
                                 {(form.matchingPairs || []).map((p: any, i: number) => (
-                                    <div key={i} className="p-5 bg-white border border-gray-100 rounded-2xl text-slate-800 flex items-center gap-4 shadow-sm hover:border-primary-200 transition-all">
-                                        <span className="w-8 h-8 bg-gray-50 rounded-xl flex items-center justify-center text-xs font-bold text-slate-500 shrink-0">{i + 1}</span>
-                                        <span className="font-medium whitespace-pre-wrap">{p.left}</span>
+                                    <div key={i} className="p-4 sm:p-5 bg-white border border-gray-200 rounded-2xl text-slate-800 flex items-start gap-4 shadow-sm hover:border-primary-200 transition-all">
+                                        <span className="w-8 h-8 bg-gray-100 rounded-xl flex items-center justify-center text-xs font-bold text-slate-600 shrink-0 mt-0.5">{i + 1}</span>
+                                        <div className="flex-1 min-w-0 overflow-x-auto">
+                                            <RichMatchContent content={p.left || ''} theme="light" />
+                                        </div>
                                     </div>
                                 ))}
                             </div>
                             <div className="space-y-4">
                                 <h4 className="text-slate-400 text-xs font-bold uppercase tracking-widest mb-2 px-2">Column B</h4>
                                 {shuffledRights.map((r: string, i: number) => (
-                                    <div key={i} className="p-5 bg-white border border-gray-100 rounded-2xl text-slate-800 flex items-center gap-4 shadow-sm hover:border-primary-200 transition-all">
-                                        <span className="w-8 h-8 bg-gray-50 rounded-xl flex items-center justify-center text-xs font-bold text-slate-500 shrink-0">{String.fromCharCode(65 + i)}</span>
-                                        <span className="font-medium whitespace-pre-wrap">{r}</span>
+                                    <div key={i} className="p-4 sm:p-5 bg-white border border-gray-200 rounded-2xl text-slate-800 flex items-start gap-4 shadow-sm hover:border-primary-200 transition-all">
+                                        <span className="w-8 h-8 bg-gray-100 rounded-xl flex items-center justify-center text-xs font-bold text-slate-600 shrink-0 mt-0.5">{String.fromCharCode(65 + i)}</span>
+                                        <div className="flex-1 min-w-0 overflow-x-auto">
+                                            <RichMatchContent content={r || ''} theme="light" />
+                                        </div>
                                     </div>
                                 ))}
                             </div>

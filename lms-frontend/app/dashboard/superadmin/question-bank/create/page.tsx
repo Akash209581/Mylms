@@ -11,6 +11,7 @@ import QuestionPreview from '@/components/question-bank/QuestionPreview'
 import BulkTestCasesModal from '@/components/question-bank/BulkTestCasesModal'
 import MarkdownToolbar from '@/components/editor/MarkdownToolbar'
 import OptionField from '@/components/question-bank/OptionField'
+import { MatchItemInput } from '@/components/question-bank/MatchItemInput'
 import { normalizeMcqLetter } from '@/lib/mcq-answer'
 import { getRoleBasePath, hasRole } from '@/lib/roleUtils'
 import { ADMIN_STARTERS } from '@/lib/starter-code'
@@ -83,8 +84,10 @@ function CreateQuestionForm() {
         const stored = localStorage.getItem('user')
         if (!stored) { router.push('/login'); return }
         const u = JSON.parse(stored)
-        if (!hasRole(u, 'SUPERADMIN') && !hasRole(u, 'ADMIN') && !hasRole(u, 'INSTRUCTOR') && !hasRole(u, 'QUESTION_CREATOR')) { router.push('/login'); return }
-        setCurrentRole(u.role)
+        const allowedRoles = ['SUPERADMIN', 'ADMIN', 'INSTRUCTOR', 'QUESTION_CREATOR'] as const
+        const matchedRole = allowedRoles.find(r => hasRole(u, r))
+        if (!matchedRole) { router.push('/login'); return }
+        setCurrentRole(matchedRole)
         fetchDomains()
     }, [])
 
@@ -621,52 +624,82 @@ function CreateQuestionForm() {
                                 </div>
 
                                 <div className="pt-6 border-t border-white/5">
-                                    <h3 className="role-text-primary font-semibold mb-4">🔗 Matching Pairs</h3>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                                        <div>
+                                            <h3 className="role-text-primary font-semibold">🔗 Matching Pairs</h3>
+                                            <p className="text-xs text-gray-400 mt-0.5">Both left and right options support plain text, inline code (`code`), and multi-line code snippets.</p>
+                                        </div>
+                                    </div>
                                     <div className="space-y-4">
                                         {form.matchingPairs.map((p: any, i: number) => (
-                                            <div key={i} className="flex gap-4 items-start relative group">
-                                                <div className="flex-1 space-y-2">
-                                                    <textarea value={p.left} onChange={e => { const pairs = [...form.matchingPairs]; pairs[i].left = e.target.value; set('matchingPairs', pairs) }}
-                                                        onInput={(e: any) => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
-                                                        placeholder="Left match" className="input-field text-sm pt-3" rows={1} />
+                                            <div key={i} className="flex flex-col md:flex-row gap-4 items-stretch md:items-start relative group p-4 rounded-xl bg-white/[0.02] border border-white/10">
+                                                <div className="flex-1 min-w-0">
+                                                    <MatchItemInput
+                                                        label={`Left Item #${i + 1}`}
+                                                        value={p.left}
+                                                        onChange={(val) => {
+                                                            const pairs = [...form.matchingPairs];
+                                                            pairs[i].left = val;
+                                                            set('matchingPairs', pairs);
+                                                        }}
+                                                        placeholder="Left match text or code snippet..."
+                                                    />
                                                 </div>
-                                                <div className="mt-3 flex-shrink-0 text-primary-400">
+                                                <div className="hidden md:flex mt-8 flex-shrink-0 text-primary-400">
                                                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
                                                 </div>
-                                                <div className="flex-1 space-y-2">
-                                                    <textarea value={p.right} onChange={e => { const pairs = [...form.matchingPairs]; pairs[i].right = e.target.value; set('matchingPairs', pairs) }}
-                                                        onInput={(e: any) => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
-                                                        placeholder="Right match" className="input-field text-sm pt-3" rows={1} />
+                                                <div className="flex-1 min-w-0">
+                                                    <MatchItemInput
+                                                        label={`Right Match #${i + 1}`}
+                                                        value={p.right}
+                                                        onChange={(val) => {
+                                                            const pairs = [...form.matchingPairs];
+                                                            pairs[i].right = val;
+                                                            set('matchingPairs', pairs);
+                                                        }}
+                                                        placeholder="Right match text or code snippet..."
+                                                    />
                                                 </div>
                                                 {form.matchingPairs.length > 1 && (
-                                                    <button onClick={() => set('matchingPairs', form.matchingPairs.filter((_: any, idx: number) => idx !== i))}
-                                                        className="mt-2 text-red-400 hover:text-red-500 transition-colors p-1" title="Delete Pair">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => set('matchingPairs', form.matchingPairs.filter((_: any, idx: number) => idx !== i))}
+                                                        className="self-end md:self-auto md:mt-7 text-red-400 hover:text-red-500 transition-colors p-1"
+                                                        title="Delete Pair"
+                                                    >
                                                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                                                     </button>
                                                 )}
                                             </div>
                                         ))}
                                     </div>
-                                    <button onClick={() => set('matchingPairs', [...form.matchingPairs, { left: '', right: '' }])}
+                                    <button type="button" onClick={() => set('matchingPairs', [...form.matchingPairs, { left: '', right: '' }])}
                                         className="btn-secondary px-4 py-2 text-sm mt-4">+ Add Pair</button>
                                 </div>
 
                                 <div className="pt-6 border-t border-white/5">
                                     <h4 className="text-white/60 text-xs font-bold uppercase tracking-widest mb-4">Extra Right Matches (Distractors)</h4>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                         {(form.extraRightMatches || []).map((m: string, i: number) => (
-                                            <div key={i} className="flex gap-2 items-center">
-                                                <input value={m} onChange={e => {
-                                                    const em = [...form.extraRightMatches];
-                                                    em[i] = e.target.value;
-                                                    set('extraRightMatches', em);
-                                                }} placeholder="Unrelated right match..." className="input-field flex-1 text-sm bg-[var(--bg-surface)]/5" />
-                                                <button onClick={() => set('extraRightMatches', form.extraRightMatches.filter((_: any, idx: number) => idx !== i))}
-                                                    className="text-red-400 hover:text-red-500 p-1">×</button>
+                                            <div key={i} className="flex gap-2 items-start p-3 rounded-xl bg-white/[0.02] border border-white/10">
+                                                <div className="flex-1 min-w-0">
+                                                    <MatchItemInput
+                                                        label={`Distractor #${i + 1}`}
+                                                        value={m}
+                                                        onChange={(val) => {
+                                                            const em = [...form.extraRightMatches];
+                                                            em[i] = val;
+                                                            set('extraRightMatches', em);
+                                                        }}
+                                                        placeholder="Unrelated right match or code snippet..."
+                                                    />
+                                                </div>
+                                                <button type="button" onClick={() => set('extraRightMatches', form.extraRightMatches.filter((_: any, idx: number) => idx !== i))}
+                                                    className="text-red-400 hover:text-red-500 p-1 mt-6" title="Remove Distractor">×</button>
                                             </div>
                                         ))}
                                     </div>
-                                    <button onClick={() => set('extraRightMatches', [...(form.extraRightMatches || []), ''])}
+                                    <button type="button" onClick={() => set('extraRightMatches', [...(form.extraRightMatches || []), ''])}
                                         className="px-4 py-2 rounded-xl bg-indigo-500/10 text-indigo-400 text-xs font-bold border border-indigo-500/20 hover:bg-indigo-500 hover:text-white transition-all">
                                         + Add Right Match (Distractor)
                                     </button>

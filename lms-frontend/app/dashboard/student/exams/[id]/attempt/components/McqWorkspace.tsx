@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import MarkdownRenderer from '@/components/editor/MarkdownRenderer'
+import FibStatement, { countFibBlanks } from '@/components/question-bank/FibStatement'
+import { RichMatchContent, formatMatchSelectLabel } from '@/components/question-bank/MatchItemInput'
 
 interface Question {
   id: number
@@ -20,6 +22,8 @@ interface Question {
   leftItems?: string[]
   rightItems?: string[]
   extraRightMatches?: string[]
+  blankCount?: number
+  blanks?: string[]
 }
 
 interface McqWorkspaceProps {
@@ -87,9 +91,21 @@ export default function McqWorkspace({
   const [jcOrder, setJcOrder] = useState<string[]>(question.jumbledStatements || [])
   const [matchingMap, setMatchingMap] = useState<Record<string, string>>({})
   const [activeLeft, setActiveLeft] = useState<string | null>(null)
+  const [fibValues, setFibValues] = useState<string[]>([])
 
   const isJC = question.type === 'JC' || (Array.isArray(question.jumbledStatements) && question.jumbledStatements.length > 0)
   const isMQ = question.type === 'MQ' || (Array.isArray(question.matchingPairs) && question.matchingPairs.length > 0) || (Array.isArray(question.leftItems) && question.leftItems.length > 0)
+  const isFIB = question.type === 'FIB'
+
+  const fibStatementText = (question.problemStatement?.trim() || question.questionText?.trim() || '')
+  const fibTotalBlanks = isFIB
+    ? Math.max(
+        question.blankCount || 0,
+        countFibBlanks(fibStatementText),
+        Array.isArray(question.blanks) ? question.blanks.length : 0,
+        1
+      )
+    : 0
 
   useEffect(() => {
     try {
@@ -97,6 +113,7 @@ export default function McqWorkspace({
       setIsLiked(likedList.includes(question.id))
     } catch {}
     setLikeCount(question.likesCount || 0)
+    setActiveLeft(null)
 
     // Jumbled Code restoration
     if (isJC) {
@@ -133,7 +150,27 @@ export default function McqWorkspace({
         setMatchingMap({})
       }
     }
-  }, [question.id, question.likesCount, question.jumbledStatements, isJC, isMQ, selectedOption])
+
+    // Fill In the Blanks restoration
+    if (isFIB) {
+      const targetLen = fibTotalBlanks || 1
+      let restored: string[] = []
+      if (selectedOption) {
+        try {
+          const parsed = JSON.parse(selectedOption)
+          if (Array.isArray(parsed)) {
+            restored = parsed.map((v) => String(v ?? ''))
+          } else {
+            restored = [String(selectedOption)]
+          }
+        } catch {
+          restored = [String(selectedOption)]
+        }
+      }
+      while (restored.length < targetLen) restored.push('')
+      setFibValues(restored.slice(0, targetLen))
+    }
+  }, [question.id, question.likesCount, question.jumbledStatements, isJC, isMQ, isFIB, fibTotalBlanks, selectedOption])
 
   const toggleLike = async () => {
     const nextLiked = !isLiked
@@ -158,7 +195,7 @@ export default function McqWorkspace({
 
   // Keyboard shortcut listener for standard MCQ (1-4 or A-D)
   useEffect(() => {
-    if (isJC || isMQ) return
+    if (isJC || isMQ || isFIB) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return
 
@@ -176,7 +213,7 @@ export default function McqWorkspace({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [question, onSelectOption, isJC, isMQ])
+  }, [question, onSelectOption, isJC, isMQ, isFIB])
 
   return (
     <div className="max-w-3xl mx-auto py-8 px-4 sm:px-6">
@@ -189,7 +226,7 @@ export default function McqWorkspace({
           <span className="text-slate-500 text-xs">/ {totalQuestions}</span>
           <span className="h-3 w-px bg-slate-800" />
           <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-300">
-            Section {question.section} — {isJC ? 'Jumbled Code' : isMQ ? 'Match the Following' : 'Multiple Choice'}
+            Section {question.section} — {isJC ? 'Jumbled Code' : isMQ ? 'Match the Following' : isFIB ? 'Fill in the Blanks' : 'Multiple Choice'}
           </span>
         </div>
 
@@ -235,29 +272,109 @@ export default function McqWorkspace({
       </div>
 
       {/* ── Question Statement ── */}
-      <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm mb-6">
-        {(() => {
-          const title = question.questionText?.trim() || ''
-          const body = question.problemStatement?.trim() || ''
-          const showTitle = !!title && !!body && title !== body
-          const statement = body || title
-          return (
-            <>
-              {showTitle && (
-                <h2 className="text-sm font-semibold text-slate-400 mb-3">{title}</h2>
-              )}
-              {statement ? (
-                <MarkdownRenderer
-                  content={statement}
-                  className="text-base sm:text-lg font-medium text-slate-100 leading-relaxed"
+      {isFIB ? (
+        <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm mb-6 space-y-5">
+          {(() => {
+            const title = question.questionText?.trim() || ''
+            const body = question.problemStatement?.trim() || ''
+            const showTitle = !!title && !!body && title !== body
+            const filledCount = fibValues.filter((v) => v.trim().length > 0).length
+            const handleFibChange = (idx: number, val: string) => {
+              const next = [...fibValues]
+              while (next.length < fibTotalBlanks) next.push('')
+              next[idx] = val
+              setFibValues(next)
+              const hasAny = next.some((v) => v.trim().length > 0)
+              onSelectOption(hasAny ? JSON.stringify(next) : null)
+            }
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                  <div>
+                    <span className="text-xs font-mono font-bold text-emerald-300 flex items-center gap-1.5">
+                      <span>✏️</span> Fill in the Blank{fibTotalBlanks > 1 ? 's' : ''}
+                    </span>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Type the exact answer into each blank box below.
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] px-2.5 py-1 rounded-full font-mono font-bold border ${
+                      filledCount === fibTotalBlanks && fibTotalBlanks > 0
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : 'bg-indigo-500/15 border-indigo-500/40 text-indigo-300'
+                    }`}
+                  >
+                    Filled {filledCount} / {fibTotalBlanks}
+                  </span>
+                </div>
+
+                {showTitle && (
+                  <h2 className="text-sm font-semibold text-slate-300">{title}</h2>
+                )}
+
+                <FibStatement
+                  statement={fibStatementText}
+                  mode="input"
+                  values={fibValues}
+                  onChange={handleFibChange}
+                  theme="dark"
                 />
-              ) : (
-                <p className="text-base sm:text-lg font-medium text-slate-100 leading-relaxed">Question unavailable</p>
-              )}
-            </>
-          )
-        })()}
-      </div>
+
+                {/* Synced numbered answer inputs */}
+                <div className="pt-4 border-t border-slate-800/80 space-y-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Answer Fields ({fibTotalBlanks})
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {Array.from({ length: fibTotalBlanks }).map((_, bIdx) => (
+                      <div
+                        key={bIdx}
+                        className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 focus-within:border-indigo-500/70 transition-colors"
+                      >
+                        <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-xs font-bold shrink-0">
+                          #{bIdx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={fibValues[bIdx] ?? ''}
+                          onChange={(e) => handleFibChange(bIdx, e.target.value)}
+                          placeholder={`Enter answer for Blank ${bIdx + 1}`}
+                          className="flex-1 bg-transparent text-sm font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )
+          })()}
+        </div>
+      ) : (
+        <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-sm mb-6">
+          {(() => {
+            const title = question.questionText?.trim() || ''
+            const body = question.problemStatement?.trim() || ''
+            const showTitle = !!title && !!body && title !== body
+            const statement = body || title
+            return (
+              <>
+                {showTitle && (
+                  <h2 className="text-sm font-semibold text-slate-400 mb-3">{title}</h2>
+                )}
+                {statement ? (
+                  <MarkdownRenderer
+                    content={statement}
+                    className="text-base sm:text-lg font-medium text-slate-100 leading-relaxed"
+                  />
+                ) : (
+                  <p className="text-base sm:text-lg font-medium text-slate-100 leading-relaxed">Question unavailable</p>
+                )}
+              </>
+            )
+          })()}
+        </div>
+      )}
 
       {/* ── Pseudocode / Code Snippet Block ── */}
       {question.codeSnippet && (
@@ -461,26 +578,30 @@ export default function McqWorkspace({
                     {leftItems.map((left, idx) => {
                       const currentChosen = matchingMap[left] || ''
                       const isMatched = Boolean(currentChosen)
+                      const isActiveLeft = activeLeft === left
 
                       return (
                         <div
                           key={idx}
-                          className={`p-3.5 rounded-xl border transition-all ${
-                            isMatched
-                              ? 'bg-slate-950/80 border-indigo-500/50 shadow-sm'
-                              : 'bg-slate-950/50 border-slate-800 hover:border-slate-700'
+                          onClick={() => setActiveLeft(isActiveLeft ? null : left)}
+                          className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
+                            isActiveLeft
+                              ? 'bg-indigo-950/40 border-indigo-400 ring-2 ring-indigo-500/30 shadow-md'
+                              : isMatched
+                                ? 'bg-slate-950/80 border-indigo-500/50 shadow-sm'
+                                : 'bg-slate-950/50 border-slate-800 hover:border-slate-700'
                           }`}
                         >
                           <div className="flex items-start gap-2.5 mb-2.5">
                             <span className="w-5 h-5 rounded-md bg-indigo-950 border border-indigo-500/30 text-indigo-300 text-xs font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
                               {idx + 1}
                             </span>
-                            <div className="flex-1 text-sm text-slate-100 font-medium whitespace-pre-wrap leading-snug">
-                              {left}
+                            <div className="flex-1 min-w-0 overflow-x-auto">
+                              <RichMatchContent content={left} theme="dark" />
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                             <span className="text-xs text-slate-400 font-mono">Matches ➔</span>
                             <select
                               value={currentChosen}
@@ -492,7 +613,7 @@ export default function McqWorkspace({
                                 const letter = OPTION_KEYS[rIdx] || String(rIdx + 1)
                                 return (
                                   <option key={rIdx} value={r}>
-                                    {letter}. {r.length > 50 ? `${r.slice(0, 48)}...` : r}
+                                    {letter}. {formatMatchSelectLabel(r, 55)}
                                   </option>
                                 )
                               })}
@@ -516,7 +637,7 @@ export default function McqWorkspace({
                   {/* Column B (Reference choices) */}
                   <div className="lg:col-span-5 space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
-                      Column B (Choices)
+                      Column B (Choices){activeLeft ? ' — Click to pair with selected item' : ''}
                     </h4>
                     <div className="space-y-2">
                       {rightOptions.map((right, rIdx) => {
@@ -527,14 +648,22 @@ export default function McqWorkspace({
                         return (
                           <div
                             key={rIdx}
+                            onClick={() => {
+                              if (activeLeft) {
+                                handleMatchChange(activeLeft, right)
+                                setActiveLeft(null)
+                              }
+                            }}
                             className={`p-3 rounded-xl border text-xs transition-all flex items-start gap-2.5 ${
+                              activeLeft ? 'cursor-pointer hover:border-indigo-400 hover:bg-indigo-950/30' : ''
+                            } ${
                               isAssigned
                                 ? 'bg-indigo-950/20 border-indigo-500/30 text-slate-200'
                                 : 'bg-slate-950/40 border-slate-800 text-slate-300'
                             }`}
                           >
                             <span
-                              className={`w-5 h-5 rounded-md flex items-center justify-center font-mono font-bold shrink-0 text-[11px] ${
+                              className={`w-5 h-5 rounded-md flex items-center justify-center font-mono font-bold shrink-0 text-[11px] mt-0.5 ${
                                 isAssigned
                                   ? 'bg-indigo-600 text-white'
                                   : 'bg-slate-800 text-slate-400'
@@ -542,10 +671,10 @@ export default function McqWorkspace({
                             >
                               {letter}
                             </span>
-                            <div className="flex-1 min-w-0">
-                              <p className="whitespace-pre-wrap">{right}</p>
+                            <div className="flex-1 min-w-0 overflow-x-auto">
+                              <RichMatchContent content={right} theme="dark" />
                               {isAssigned && assignedLeft && (
-                                <p className="text-[10px] text-indigo-400 mt-1 font-mono font-semibold">
+                                <p className="text-[10px] text-indigo-400 mt-1.5 font-mono font-semibold">
                                   ✓ Linked to Item #{leftItems.indexOf(assignedLeft) + 1}
                                 </p>
                               )}
@@ -562,8 +691,8 @@ export default function McqWorkspace({
         </div>
       )}
 
-      {/* ── 3. Multiple Choice Question Options (Only if standard MCQ) ── */}
-      {!isJC && !isMQ && (
+      {/* ── 3. Multiple Choice Question Options (Only if standard MCQ/OP) ── */}
+      {!isJC && !isMQ && !isFIB && (
         <div className="space-y-3">
           {question.options?.map((optionText: string, idx: number) => {
             const letter = OPTION_KEYS[idx]

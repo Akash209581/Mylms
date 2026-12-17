@@ -3,7 +3,7 @@
 import { apiFetch } from '@/lib/apiFetch'
 
 import { API_URL } from '@/lib/api'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import Navbar from '@/components/layout/Navbar'
@@ -11,6 +11,7 @@ import QuestionPreview from '@/components/question-bank/QuestionPreview'
 import BulkTestCasesModal from '@/components/question-bank/BulkTestCasesModal'
 import MarkdownToolbar from '@/components/editor/MarkdownToolbar'
 import OptionField from '@/components/question-bank/OptionField'
+import { MatchItemInput } from '@/components/question-bank/MatchItemInput'
 import { normalizeMcqLetter } from '@/lib/mcq-answer'
 import { getRoleBasePath, hasRole } from '@/lib/roleUtils'
 import { ADMIN_STARTERS } from '@/lib/starter-code'
@@ -35,8 +36,7 @@ const QUESTION_TYPES = [
     { key: 'OP', label: 'Output Prediction', icon: '🎯', desc: 'Given code snippet, predict the output' },
 ]
 
-export default function EditQuestionPage({ params }: { params: { id: string } }) {
-    const id = params.id
+function EditQuestionForm({ id }: { id: string }) {
     const router = useRouter()
     const searchParams = useSearchParams()
     const returnTo = searchParams?.get('returnTo')
@@ -153,9 +153,7 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
         const allowedRoles = ['SUPERADMIN', 'ADMIN', 'INSTRUCTOR', 'QUESTION_CREATOR'] as const
         const matchedRole = allowedRoles.find(r => hasRole(u, r))
         if (!matchedRole) { router.push('/login'); return }
-        // QUESTION_CREATOR carries the most restrictive editing rules, so prefer it
-        // whenever the user holds it alongside another role.
-        setUserRole(hasRole(u, 'QUESTION_CREATOR') ? 'QUESTION_CREATOR' : matchedRole)
+        setUserRole(matchedRole)
 
         fetchDomains()
 
@@ -177,23 +175,38 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
                         setPredefinedCodes(prev => ({ ...prev, [mainLang]: data.codeSnippet }));
                     }
                 }
-                // Merge data into form, ensuring arrays are properly handled
+                // Merge data into form, ensuring arrays and nullable strings are properly handled
                     setForm((prev: any) => {
                         const merged = {
                             ...prev,
                             ...data,
+                            questionText: data.questionText ?? '',
+                            problemStatement: data.problemStatement ?? '',
+                            explanation: data.explanation ?? '',
+                            codeSnippet: data.codeSnippet ?? '',
+                            programmingLanguage: data.programmingLanguage ?? '',
+                            bestPracticeFor: data.bestPracticeFor ?? '',
+                            recentMonthAppearing: data.recentMonthAppearing ?? '',
+                            recentYearAppearing: data.recentYearAppearing ?? prev.recentYearAppearing,
+                            targetCompanies: data.targetCompanies ?? '',
+                            targetRoles: data.targetRoles ?? '',
+                            companiesAppeared: data.companiesAppeared ?? '',
+                            inputFormat: data.inputFormat ?? '',
+                            outputFormat: data.outputFormat ?? '',
+                            constraints: data.constraints ?? '',
+                            correctCode: data.correctCode ?? '',
                             topicNames: data.topicNames ? data.topicNames.split(',').map((t: string) => t.trim()).filter((t: string) => t) : [],
                             options: data.options || prev.options,
-                        blanks: data.blanks || prev.blanks,
-                        matchingPairs: data.matchingPairs || prev.matchingPairs,
-                        extraRightMatches: data.extraRightMatches || prev.extraRightMatches || [''],
-                        jumbledStatements: data.jumbledStatements || prev.jumbledStatements,
-                        testCases: Array.isArray(data.testCases)
-                            ? data.testCases.map((tc: any) => ({ ...tc, isHidden: tc.isHidden ?? false }))
-                            : prev.testCases,
-                        allowedLanguages: data.type === 'PQ' ? (Array.isArray(data.allowedLanguages) && data.allowedLanguages.length > 0 ? data.allowedLanguages : ['Python']) : (data.allowedLanguages || []),
-                        hints: Array.isArray(data.hints) && data.hints.length > 0 ? data.hints : [''],
-                    };
+                            blanks: data.blanks || prev.blanks,
+                            matchingPairs: data.matchingPairs || prev.matchingPairs,
+                            extraRightMatches: data.extraRightMatches || prev.extraRightMatches || [''],
+                            jumbledStatements: data.jumbledStatements || prev.jumbledStatements,
+                            testCases: Array.isArray(data.testCases)
+                                ? data.testCases.map((tc: any) => ({ ...tc, isHidden: tc.isHidden ?? false }))
+                                : prev.testCases,
+                            allowedLanguages: data.type === 'PQ' ? (Array.isArray(data.allowedLanguages) && data.allowedLanguages.length > 0 ? data.allowedLanguages : ['Python']) : (data.allowedLanguages || []),
+                            hints: Array.isArray(data.hints) && data.hints.length > 0 ? data.hints : [''],
+                        };
 
                     // Sync common fields for UI consistency
                     if (data.type === 'MCQ' || data.type === 'OP') {
@@ -214,7 +227,7 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
 
     const isApprovedLocked = userRole === 'QUESTION_CREATOR' && form.status === 'APPROVED'
 
-    const handleSubmit = async (statusOverride?: 'DRAFT' | 'PENDING_APPROVAL') => {
+    const handleSubmit = async (statusOverride?: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED') => {
         if (isApprovedLocked) {
             setError('Approved questions cannot be edited by the question creator.')
             return
@@ -235,20 +248,31 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
                 submitData.codeSnippet = JSON.stringify(predefinedCodes);
             }
 
-            // Normalize Matching Pairs
-            if (submitData.type === 'MQ' && submitData.matchingPairs) {
-                submitData.matchingPairs = submitData.matchingPairs.map((p: any) => ({
-                    left: p.left || '',
-                    right: p.right || (p.rights && p.rights[0]) || ''
-                }));
+            // Normalize Matching Pairs & Extra Distractors
+            if (submitData.type === 'MQ') {
+                if (submitData.matchingPairs) {
+                    submitData.matchingPairs = submitData.matchingPairs.map((p: any) => ({
+                        left: p.left || '',
+                        right: p.right || (p.rights && p.rights[0]) || ''
+                    }));
+                }
+                submitData.extraRightMatches = Array.isArray(submitData.extraRightMatches)
+                    ? submitData.extraRightMatches.map((m: string) => m.trim()).filter(Boolean)
+                    : [];
             }
 
-            // Cleanup: remove empty/irrelevant fields to be super safe
-            if (submitData.type !== 'MQ') delete (submitData as any).matchingPairs;
+            // Cleanup: remove empty/irrelevant fields without stripping shared problemStatement
+            if (submitData.type !== 'MQ') {
+                delete (submitData as any).matchingPairs;
+                delete (submitData as any).extraRightMatches;
+            }
             if (submitData.type !== 'FIB') delete (submitData as any).blanks;
+            if (submitData.type !== 'JC') {
+                delete (submitData as any).jumbledStatements;
+                delete (submitData as any).correctCode;
+            }
             if (submitData.type !== 'PQ') {
                 delete (submitData as any).testCases;
-                delete (submitData as any).problemStatement;
                 delete (submitData as any).inputFormat;
                 delete (submitData as any).outputFormat;
                 delete (submitData as any).constraints;
@@ -271,6 +295,7 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
             delete (submitData as any).id;
             delete (submitData as any).assignedColleges;
             delete (submitData as any).description;
+            delete (submitData as any).opMode;
 
             const res = await apiFetch(`${API_URL}/question-bank/${id}`, {
                 method: 'PUT',
@@ -279,11 +304,12 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
                 body: JSON.stringify(submitData),
             })
             if (res.ok) {
-                toast.success('Question updated successfully!')
+                toast.success(statusOverride === 'APPROVED' ? 'Question updated & approved!' : 'Question updated successfully!')
                 router.push(returnTo || `${getRoleBasePath(userRole)}/question-bank`)
             } else {
                 const data = await res.json().catch(() => ({}))
-                const msg = data.message || 'Failed to update question'
+                const rawMsg = data.message || 'Failed to update question'
+                const msg = Array.isArray(rawMsg) ? rawMsg.join(', ') : String(rawMsg)
                 setError(msg)
                 toast.error(msg)
             }
@@ -695,52 +721,76 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
                             </div>
 
                             <div className="pt-6 border-t border-white/5">
-                                <h3 className="role-text-primary font-semibold mb-4">🔗 Matching Pairs</h3>
+                                <div className="mb-4">
+                                    <h3 className="role-text-primary font-semibold">🔗 Matching Pairs</h3>
+                                    <p className="text-xs text-gray-400 mt-0.5">Both left and right options support plain text, inline code (`code`), and multi-line code snippets.</p>
+                                </div>
                                 <div className="space-y-4">
                                     {form.matchingPairs.map((p: any, i: number) => (
-                                        <div key={i} className="flex gap-4 items-start relative group">
-                                            <div className="flex-1 space-y-2">
-                                                <textarea value={p.left} onChange={e => { const pairs = [...form.matchingPairs]; pairs[i].left = e.target.value; set('matchingPairs', pairs) }}
-                                                    onInput={(e: any) => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
-                                                    placeholder="Left match" className="input-field text-sm pt-3" rows={1} />
+                                        <div key={i} className="flex flex-col md:flex-row gap-4 items-stretch md:items-start relative group p-4 rounded-xl bg-white/[0.02] border border-white/10">
+                                            <div className="flex-1 min-w-0">
+                                                <MatchItemInput
+                                                    label={`Left Item #${i + 1}`}
+                                                    value={p.left}
+                                                    onChange={(val) => {
+                                                        const pairs = [...form.matchingPairs];
+                                                        pairs[i].left = val;
+                                                        set('matchingPairs', pairs);
+                                                    }}
+                                                    placeholder="Left match text or code snippet..."
+                                                />
                                             </div>
-                                            <div className="mt-3 flex-shrink-0 text-primary-400">
+                                            <div className="hidden md:flex mt-8 flex-shrink-0 text-primary-400">
                                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
                                             </div>
-                                            <div className="flex-1 space-y-2">
-                                                <textarea value={p.right} onChange={e => { const pairs = [...form.matchingPairs]; pairs[i].right = e.target.value; set('matchingPairs', pairs) }}
-                                                    onInput={(e: any) => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
-                                                    placeholder="Right match" className="input-field text-sm pt-3" rows={1} />
+                                            <div className="flex-1 min-w-0">
+                                                <MatchItemInput
+                                                    label={`Right Match #${i + 1}`}
+                                                    value={p.right}
+                                                    onChange={(val) => {
+                                                        const pairs = [...form.matchingPairs];
+                                                        pairs[i].right = val;
+                                                        set('matchingPairs', pairs);
+                                                    }}
+                                                    placeholder="Right match text or code snippet..."
+                                                />
                                             </div>
                                             {form.matchingPairs.length > 1 && (
-                                                <button onClick={() => set('matchingPairs', form.matchingPairs.filter((_: any, idx: number) => idx !== i))}
-                                                    className="mt-2 text-red-400 hover:text-red-500 transition-colors p-1" title="Delete Pair">
+                                                <button type="button" onClick={() => set('matchingPairs', form.matchingPairs.filter((_: any, idx: number) => idx !== i))}
+                                                    className="self-end md:self-auto md:mt-7 text-red-400 hover:text-red-500 transition-colors p-1" title="Delete Pair">
                                                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                                                 </button>
                                             )}
                                         </div>
                                     ))}
                                 </div>
-                                <button onClick={() => set('matchingPairs', [...form.matchingPairs, { left: '', right: '' }])}
+                                <button type="button" onClick={() => set('matchingPairs', [...form.matchingPairs, { left: '', right: '' }])}
                                     className="btn-secondary px-4 py-2 text-sm mt-4">+ Add Pair</button>
                             </div>
 
                             <div className="pt-6 border-t border-white/5">
                                 <h4 className="text-white/60 text-xs font-bold uppercase tracking-widest mb-4">Extra Right Matches (Distractors)</h4>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                     {(form.extraRightMatches || []).map((m: string, i: number) => (
-                                        <div key={i} className="flex gap-2 items-center">
-                                            <input value={m} onChange={e => {
-                                                const em = [...form.extraRightMatches];
-                                                em[i] = e.target.value;
-                                                set('extraRightMatches', em);
-                                            }} placeholder="Unrelated right match..." className="input-field flex-1 text-sm bg-[var(--bg-surface)]/5" />
-                                            <button onClick={() => set('extraRightMatches', form.extraRightMatches.filter((_: any, idx: number) => idx !== i))}
-                                                className="text-red-400 hover:text-red-500 p-1">×</button>
+                                        <div key={i} className="flex gap-2 items-start p-3 rounded-xl bg-white/[0.02] border border-white/10">
+                                            <div className="flex-1 min-w-0">
+                                                <MatchItemInput
+                                                    label={`Distractor #${i + 1}`}
+                                                    value={m}
+                                                    onChange={(val) => {
+                                                        const em = [...form.extraRightMatches];
+                                                        em[i] = val;
+                                                        set('extraRightMatches', em);
+                                                    }}
+                                                    placeholder="Unrelated right match or code snippet..."
+                                                />
+                                            </div>
+                                            <button type="button" onClick={() => set('extraRightMatches', form.extraRightMatches.filter((_: any, idx: number) => idx !== i))}
+                                                className="text-red-400 hover:text-red-500 p-1 mt-6" title="Remove Distractor">×</button>
                                         </div>
                                     ))}
                                 </div>
-                                <button onClick={() => set('extraRightMatches', [...(form.extraRightMatches || []), ''])}
+                                <button type="button" onClick={() => set('extraRightMatches', [...(form.extraRightMatches || []), ''])}
                                     className="px-4 py-2 rounded-xl bg-indigo-500/10 text-indigo-400 text-xs font-bold border border-indigo-500/20 hover:bg-indigo-500 hover:text-white transition-all">
                                     + Add Right Match (Distractor)
                                 </button>
@@ -1340,10 +1390,18 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
                                     </button>
                                 </>
                             ) : (
-                                <button onClick={() => handleSubmit()} disabled={saving || !form.questionText || !form.topicNames}
-                                    className="btn-primary px-8 py-2.5 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-primary-500/20">
-                                    {saving ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Updating...</> : '🚀 Update Question'}
-                                </button>
+                                <>
+                                    <button type="button" onClick={() => handleSubmit()} disabled={saving || !form.questionText}
+                                        className="btn-primary px-8 py-2.5 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-primary-500/20">
+                                        {saving ? <><div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Updating...</> : '🚀 Update Question'}
+                                    </button>
+                                    {(userRole === 'SUPERADMIN' || userRole === 'ADMIN') && form.status !== 'APPROVED' && (
+                                        <button type="button" onClick={() => handleSubmit('APPROVED')} disabled={saving || !form.questionText}
+                                            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold border border-emerald-500/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-lg shadow-emerald-600/20">
+                                            {saving ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : '✅'} Update &amp; Approve
+                                        </button>
+                                    )}
+                                </>
                             )}
                         </div>
                     </div>
@@ -1415,5 +1473,17 @@ export default function EditQuestionPage({ params }: { params: { id: string } })
                 </div>
             )}
         </div>
+    )
+}
+
+export default function EditQuestionPage({ params }: { params: { id: string } }) {
+    return (
+        <Suspense fallback={
+            <div className="min-h-screen bg-mesh flex items-center justify-center">
+                <div className="w-12 h-12 border-4 border-primary-500 border-t-transparent rounded-full animate-spin" />
+            </div>
+        }>
+            <EditQuestionForm id={params.id} />
+        </Suspense>
     )
 }

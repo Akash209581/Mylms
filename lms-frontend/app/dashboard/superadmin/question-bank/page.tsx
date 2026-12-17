@@ -45,8 +45,10 @@ export default function QuestionBankPage() {
         const stored = localStorage.getItem('user')
         if (!stored) { router.push('/login'); return }
         const u = JSON.parse(stored)
-        if (!hasRole(u, 'SUPERADMIN') && !hasRole(u, 'ADMIN') && !hasRole(u, 'INSTRUCTOR') && !hasRole(u, 'QUESTION_CREATOR')) { router.push('/login'); return }
-        setUserRole(u.role)
+        const allowedRoles = ['SUPERADMIN', 'ADMIN', 'INSTRUCTOR', 'QUESTION_CREATOR'] as const
+        const matchedRole = allowedRoles.find(r => hasRole(u, r))
+        if (!matchedRole) { router.push('/login'); return }
+        setUserRole(matchedRole)
 
         Promise.all([
             apiFetch(`${API_URL}/question-bank`, { credentials: 'include' }).then(r => r.json()),

@@ -11,12 +11,14 @@ import { EmptyState, Loading, PageHeader } from '@/components/ui'
 import { api } from '@/lib/api'
 import { CheckCircle2, ChevronDown, Flame, Lightbulb, MoonStar, Send, XCircle } from 'lucide-react'
 import MarkdownRenderer from '@/components/editor/MarkdownRenderer'
+import FibStatement, { countFibBlanks } from '@/components/question-bank/FibStatement'
 
 export default function DailyChallengePage() {
     const router = useRouter()
     const [streak, setStreak] = useState<any>(null)
     const [loading, setLoading] = useState(true)
     const [answer, setAnswer] = useState('')
+    const [fibAnswers, setFibAnswers] = useState<string[]>([])
     const [submitted, setSubmitted] = useState(false)
     const [result, setResult] = useState<any>(null)
     const [showExplanation, setShowExplanation] = useState(false)
@@ -67,8 +69,14 @@ export default function DailyChallengePage() {
         if (q.type === 'MCQ') {
             correct = answer === q.correctAnswer
         } else if (q.type === 'FIB') {
-            // Basic check for first blank
-            correct = q.blanks?.some((b: string) => b.toLowerCase() === answer.toLowerCase())
+            const expected: string[] = Array.isArray(q.blanks) ? q.blanks : []
+            if (expected.length > 0) {
+                correct = expected.every(
+                    (b, idx) => (fibAnswers[idx] || '').trim().toLowerCase() === String(b).trim().toLowerCase()
+                )
+            } else {
+                correct = false
+            }
         } else {
             // General feedback for other types in this MVP
             correct = true
@@ -77,7 +85,7 @@ export default function DailyChallengePage() {
         setResult({
             success: correct,
             message: correct ? 'Great job! You earned +10 Streak Points!' : 'Oops! That’s not quite right. Try again tomorrow!',
-            explanation: q.type === 'MCQ' ? `The correct answer was: ${q.correctAnswer}` : ''
+            explanation: q.explanation || (q.type === 'MCQ' ? `The correct answer was: ${q.correctAnswer}` : q.type === 'FIB' && Array.isArray(q.blanks) ? `Correct blank(s): ${q.blanks.join(', ')}` : '')
         })
     }
 
@@ -136,7 +144,12 @@ export default function DailyChallengePage() {
                 {q.questionNumber && <span className="text-sm role-text-muted ui-num">Question #{q.questionNumber}</span>}
             </div>
 
-            <p className="font-display text-2xl leading-snug role-text-primary mb-8">{q.questionText}</p>
+            <p className="font-display text-2xl leading-snug role-text-primary mb-6">{q.questionText}</p>
+            {q.type !== 'FIB' && q.problemStatement && q.problemStatement !== q.questionText && (
+                <div className="mb-6">
+                    <MarkdownRenderer content={q.problemStatement} className="role-text-primary" />
+                </div>
+            )}
 
             {submitted ? (
                 <div className={`ui-alert ${result.success ? 'is-success' : 'is-danger'}`} style={{ padding: 20 }}>
@@ -188,7 +201,44 @@ export default function DailyChallengePage() {
                         </div>
                     )}
 
-                    {(q.type === 'FIB' || q.type === 'OP') && (
+                    {q.type === 'FIB' && (() => {
+                        const fibStmt = q.problemStatement?.trim() || q.questionText?.trim() || ''
+                        const totalBlanks = Math.max(Array.isArray(q.blanks) ? q.blanks.length : 0, countFibBlanks(fibStmt), 1)
+                        const updateFib = (idx: number, val: string) => {
+                            const next = [...fibAnswers]
+                            while (next.length < totalBlanks) next.push('')
+                            next[idx] = val
+                            setFibAnswers(next)
+                        }
+                        return (
+                            <div className="space-y-4">
+                                <FibStatement
+                                    statement={fibStmt}
+                                    mode="input"
+                                    values={fibAnswers}
+                                    onChange={updateFib}
+                                    theme="dark"
+                                />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                                    {Array.from({ length: totalBlanks }).map((_, bIdx) => (
+                                        <div key={bIdx} className="ui-field">
+                                            <label className="ui-label" htmlFor={`streak-fib-${bIdx}`}>Blank #{bIdx + 1}</label>
+                                            <input
+                                                id={`streak-fib-${bIdx}`}
+                                                type="text"
+                                                value={fibAnswers[bIdx] ?? ''}
+                                                onChange={(e) => updateFib(bIdx, e.target.value)}
+                                                placeholder={`Answer for Blank ${bIdx + 1}`}
+                                                className="ui-input font-mono"
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )
+                    })()}
+
+                    {q.type === 'OP' && (
                         <div className="ui-field">
                             <label className="ui-label" htmlFor="streak-answer">Your answer</label>
                             <input id="streak-answer" type="text" value={answer} onChange={e => setAnswer(e.target.value)} placeholder="Type your answer" className="ui-input font-mono" style={{ minHeight: 52, fontSize: 16 }} />
@@ -223,7 +273,11 @@ export default function DailyChallengePage() {
                         )
                     })()}
 
-                    <button onClick={handleSubmit} disabled={!answer} className="ui-btn ui-btn-primary ui-btn-lg ui-btn-block">
+                    <button
+                        onClick={handleSubmit}
+                        disabled={q.type === 'FIB' ? !fibAnswers.some((v) => v.trim().length > 0) : !answer}
+                        className="ui-btn ui-btn-primary ui-btn-lg ui-btn-block"
+                    >
                         <Send aria-hidden="true" /> Submit answer
                     </button>
                 </div>
