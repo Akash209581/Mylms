@@ -54,6 +54,8 @@ import { ExamCodingSubmission } from './entities/exam-coding-submission.entity';
 import { MadmeetModule } from './madmeet/madmeet.module';
 import { BatchesModule } from './batches/batches.module';
 import { AssignmentsModule } from './assignments/assignments.module';
+import { CampusModule } from './campus/campus.module';
+import { SqlPracticeModule } from './sql-practice/sql-practice.module';
 
 @Module({
   imports: [
@@ -131,6 +133,8 @@ import { AssignmentsModule } from './assignments/assignments.module';
     MadmeetModule,
     BatchesModule,
     AssignmentsModule,
+    CampusModule,
+    SqlPracticeModule,
   ],
   providers: [
     SchemaGuardService,

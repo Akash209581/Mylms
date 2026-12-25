@@ -1,11 +1,15 @@
-import { Award, BookOpen, Bookmark, CalendarDays, CircleCheck, ClipboardList, Code2, Flame, GraduationCap, LayoutDashboard, ListChecks, NotebookPen, Medal, MessageCircle, Settings, Trophy, Vote } from 'lucide-react'
+import { Award, BookOpen, Bookmark, Briefcase, CalendarDays, CircleCheck, ClipboardList, Code2, Database, FileText, Flame, FolderKanban, GraduationCap, LayoutDashboard, LifeBuoy, ListChecks, NotebookPen, Medal, MessageCircle, Settings, Trophy, Vote } from 'lucide-react'
 
 export const studentNavigation = [
   { label: 'Overview', href: '/dashboard/student', icon: LayoutDashboard },
   { label: 'My Classes', href: '/dashboard/student/classes', icon: CalendarDays },
   { label: 'Assignments', href: '/dashboard/student/assignments', icon: NotebookPen },
   { label: 'Practice', href: '/dashboard/student/practice', icon: ListChecks },
+  { label: 'SQL Practice', href: '/dashboard/student/sql', icon: Database },
   { label: 'Class Polls', href: '/dashboard/student/polls', icon: Vote },
+  { label: 'Notes', href: '/dashboard/student/notes', icon: FileText },
+  { label: 'Project Board', href: '/dashboard/student/projects', icon: FolderKanban },
+  { label: 'Jobs', href: '/dashboard/student/jobs', icon: Briefcase },
   { label: 'Practice IDE', href: '/dashboard/student/ide', icon: Code2 },
   { label: 'Exams & Tests', href: '/dashboard/student/exams', icon: ClipboardList },
   { label: 'Grades', href: '/dashboard/student/grades', icon: Medal },
@@ -17,6 +21,7 @@ export const studentNavigation = [
   { label: 'Certificates', href: '/dashboard/student/certificates', icon: Award },
   { label: 'Learning Streak', href: '/dashboard/student/streak', icon: Flame },
   { label: 'Discussions', href: '/dashboard/student/forums', icon: MessageCircle },
+  { label: 'Support', href: '/dashboard/student/support', icon: LifeBuoy },
   { label: 'Profile & Settings', href: '/dashboard/student/profile', icon: Settings },
 ]
 

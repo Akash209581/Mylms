@@ -10,13 +10,15 @@ import { api } from '@/lib/api'
 import { toast } from '@/lib/toast'
 import BatchAssignments from './BatchAssignments'
 import BatchForm from './BatchForm'
+import BatchNotes from './BatchNotes'
 import BatchPolls from './BatchPolls'
+import BatchPortfolios from './BatchPortfolios'
 import BatchStudents from './BatchStudents'
 import { AttendanceDialog, FeedbackDialog, Session, SessionForm } from './SessionDialogs'
 import { errorText, formatDateTime, StaffRole, useRoleGate } from './shared'
 
 type Dialog = { kind: 'edit-batch' | 'new-class' } | { kind: 'edit-class' | 'attendance' | 'feedback'; session: Session } | null
-const TABS = [['classes', 'Classes'], ['students', 'Students'], ['assignments', 'Assignments'], ['polls', 'Polls']] as const
+const TABS = [['classes', 'Classes'], ['students', 'Students'], ['assignments', 'Assignments'], ['notes', 'Notes'], ['polls', 'Polls'], ['portfolios', 'Portfolios']] as const
 
 export default function BatchDetail({ role, id }: { role: StaffRole; id: number }) {
   const allowed = useRoleGate(role)
@@ -90,6 +92,8 @@ export default function BatchDetail({ role, id }: { role: StaffRole; id: number 
           </section>}
           {tab === 'students' && <BatchStudents batchId={id} batchName={batch.name} students={batch.students} onChange={load} />}
           {tab === 'assignments' && <BatchAssignments role={role} batchId={id} />}
+          {tab === 'notes' && <BatchNotes batchId={id} />}
+          {tab === 'portfolios' && <BatchPortfolios batchId={id} />}
           {tab === 'polls' && <BatchPolls batchId={id} />}
         </>}
       </main>
