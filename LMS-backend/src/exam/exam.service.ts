@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import {
   BadRequestException, ConflictException, ForbiddenException,
   Injectable, NotFoundException, OnModuleInit, OnModuleDestroy,
@@ -23,6 +24,8 @@ interface RequestUser {
   role: UserRole;
   collegeId?: number;
 }
+
+export const normalizeExamKey = (key?: string | null) => key?.trim().toUpperCase() || null;
 
 @Injectable()
 export class ExamService implements OnModuleInit, OnModuleDestroy {
@@ -65,6 +68,12 @@ export class ExamService implements OnModuleInit, OnModuleDestroy {
         ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS inactivity_duration_seconds integer DEFAULT 0;
         ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS tab_switch_log jsonb DEFAULT '[]';
         ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS coding_timeline jsonb DEFAULT '[]';
+        ALTER TABLE exams ADD COLUMN IF NOT EXISTS exam_key varchar(20);
+        ALTER TABLE exams ADD COLUMN IF NOT EXISTS entry_window_minutes integer;
+        ALTER TABLE exams ADD COLUMN IF NOT EXISTS require_fullscreen boolean NOT NULL DEFAULT true;
+        ALTER TABLE exams ADD COLUMN IF NOT EXISTS block_copy_paste boolean NOT NULL DEFAULT true;
+        ALTER TABLE exams ADD COLUMN IF NOT EXISTS camera_check boolean NOT NULL DEFAULT true;
+        ALTER TABLE exam_assignments ADD COLUMN IF NOT EXISTS late_entry_allowed boolean NOT NULL DEFAULT false;
       `);
     } catch (err: any) {
       console.warn('Exam self-healing migration warning:', err?.message || err);
@@ -106,6 +115,10 @@ export class ExamService implements OnModuleInit, OnModuleDestroy {
 
   // ─── Access helpers ───────────────────────────────────────────────────────
 
+  private assertEntryWindow(minutes?: number | null, startAt?: string | Date | null) {
+    if (minutes && !startAt) throw new BadRequestException('Set a start time to use an entry window');
+  }
+
   private assertAdmin(user: RequestUser) {
     if (user.role === UserRole.STUDENT) throw new ForbiddenException('Admin access required');
   }
@@ -143,8 +156,10 @@ export class ExamService implements OnModuleInit, OnModuleDestroy {
 
   async create(user: RequestUser, dto: CreateExamDto): Promise<Exam> {
     this.assertAdmin(user);
+    this.assertEntryWindow(dto.entryWindowMinutes, dto.startAt);
     const exam = this.examRepo.create({
       ...dto,
+      examKey: normalizeExamKey(dto.examKey),
       tabSwitchMonitoring: dto.tabSwitchMonitoring ?? true,
       maxTabSwitches: dto.maxTabSwitches ?? 3,
       timingMode: dto.timingMode || 'TOTAL',
@@ -224,6 +239,12 @@ export class ExamService implements OnModuleInit, OnModuleDestroy {
     if (dto.rankingEnabled !== undefined) exam.rankingEnabled = dto.rankingEnabled;
     if (dto.tabSwitchMonitoring !== undefined) exam.tabSwitchMonitoring = dto.tabSwitchMonitoring;
     if (dto.maxTabSwitches !== undefined) exam.maxTabSwitches = dto.maxTabSwitches;
+    if (dto.examKey !== undefined) exam.examKey = normalizeExamKey(dto.examKey);
+    if (dto.entryWindowMinutes !== undefined) exam.entryWindowMinutes = dto.entryWindowMinutes;
+    this.assertEntryWindow(exam.entryWindowMinutes, exam.startAt);
+    if (dto.requireFullscreen !== undefined) exam.requireFullscreen = dto.requireFullscreen;
+    if (dto.blockCopyPaste !== undefined) exam.blockCopyPaste = dto.blockCopyPaste;
+    if (dto.cameraCheck !== undefined) exam.cameraCheck = dto.cameraCheck;
     if (dto.timingMode !== undefined) exam.timingMode = dto.timingMode;
     if (dto.sectionDurations !== undefined) exam.sectionDurations = dto.sectionDurations;
     if (dto.questionDurationSeconds !== undefined) exam.questionDurationSeconds = dto.questionDurationSeconds;
@@ -555,6 +576,12 @@ export class ExamService implements OnModuleInit, OnModuleDestroy {
       rankingEnabled: original.rankingEnabled,
       tabSwitchMonitoring: original.tabSwitchMonitoring,
       maxTabSwitches: original.maxTabSwitches,
+      // A copied exam gets its own key, so knowing the old one is no help.
+      examKey: original.examKey ? randomBytes(4).toString('hex').toUpperCase() : null,
+      entryWindowMinutes: dto.startAt ? original.entryWindowMinutes : null,
+      requireFullscreen: original.requireFullscreen,
+      blockCopyPaste: original.blockCopyPaste,
+      cameraCheck: original.cameraCheck,
       timingMode: original.timingMode,
       sectionDurations: original.sectionDurations,
       questionDurationSeconds: original.questionDurationSeconds,

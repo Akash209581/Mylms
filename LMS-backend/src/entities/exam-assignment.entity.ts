@@ -23,6 +23,10 @@ export class ExamAssignment {
   @JoinColumn({ name: 'student_id' })
   student: User;
 
+  /** Set when staff let this student in after the entry window closed. */
+  @Column({ name: 'late_entry_allowed', default: false })
+  lateEntryAllowed: boolean;
+
   @CreateDateColumn({ name: 'assigned_at' })
   assignedAt: Date;
 }

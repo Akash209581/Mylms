@@ -61,6 +61,7 @@ interface CodingWorkspaceProps {
   isMarkedForReview: boolean
   onToggleReview: () => void
   onUnlockHint?: (questionId: number, hintIndex: number) => Promise<any>
+  blockPaste?: boolean
 }
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -95,6 +96,7 @@ export default function CodingWorkspace({
   isMarkedForReview,
   onToggleReview,
   onUnlockHint,
+  blockPaste = true,
 }: CodingWorkspaceProps) {
   const [isLiked, setIsLiked] = useState<boolean>(false)
   const [likeCount, setLikeCount] = useState<number>(question.likesCount || 0)
@@ -578,6 +580,7 @@ export default function CodingWorkspace({
             value={code}
             onChange={(val) => onCodeChange(val || '')}
             onMount={(editor, monaco) => {
+              if (!blockPaste) return
               // Block paste command in Monaco (Ctrl+V / Cmd+V)
               editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyV, () => {
                 // Paste disabled in exam mode

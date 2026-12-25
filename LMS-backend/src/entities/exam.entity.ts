@@ -95,6 +95,23 @@ export class Exam {
   @Column({ name: 'max_tab_switches', default: 3 })
   maxTabSwitches: number;
 
+  /** Stored in upper case. Never sent to students. */
+  @Column({ name: 'exam_key', type: 'varchar', length: 20, nullable: true })
+  examKey?: string | null;
+
+  /** Minutes after startAt during which students may enter; null = until the exam ends. */
+  @Column({ name: 'entry_window_minutes', type: 'int', nullable: true })
+  entryWindowMinutes?: number | null;
+
+  @Column({ name: 'require_fullscreen', default: true })
+  requireFullscreen: boolean;
+
+  @Column({ name: 'block_copy_paste', default: true })
+  blockCopyPaste: boolean;
+
+  @Column({ name: 'camera_check', default: true })
+  cameraCheck: boolean;
+
   @Column({ name: 'timing_mode', length: 20, default: 'TOTAL' })
   timingMode: string; // 'TOTAL' | 'SECTION' | 'QUESTION'
 

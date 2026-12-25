@@ -6,7 +6,7 @@ import { RolesGuard } from '../common/roles.guard';
 import { Roles } from '../common/roles.decorator';
 import { UserRole } from '../entities/user.entity';
 import { ExamStudentService } from './exam-student.service';
-import { SaveMcqAnswersDto, RunCodeDto, SubmitExamDto, UnlockHintDto } from './exam.dto';
+import { SaveMcqAnswersDto, RunCodeDto, StartExamDto, SubmitExamDto, UnlockHintDto } from './exam.dto';
 
 @Controller('student/exams')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -25,8 +25,8 @@ export class ExamStudentController {
   }
 
   @Post(':id/start')
-  start(@Request() req, @Param('id', ParseIntPipe) id: number) {
-    return this.service.start(req.user, id);
+  start(@Request() req, @Param('id', ParseIntPipe) id: number, @Body() dto: StartExamDto) {
+    return this.service.start(req.user, id, dto?.examKey);
   }
 
   @Get('attempts/:attemptId')

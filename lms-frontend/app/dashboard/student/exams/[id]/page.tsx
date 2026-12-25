@@ -18,6 +18,7 @@ export default function ExamInstructionsPage() {
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [agreed, setAgreed] = useState(false)
+  const [examKey, setExamKey] = useState('')
   const [currentTime, setCurrentTime] = useState<number>(Date.now())
 
   useEffect(() => {
@@ -40,6 +41,9 @@ export default function ExamInstructionsPage() {
   const isScheduledFuture = (exam?.status === 'SCHEDULED' || !!startAtMs) && startAtMs > currentTime
   const isEnded = (exam?.status === 'COMPLETED' || !!endAtMs) && endAtMs > 0 && currentTime >= endAtMs
 
+  const entryClosesMs = exam?.entryClosesAt ? new Date(exam.entryClosesAt).getTime() : 0
+  const entryClosed = !!entryClosesMs && currentTime > entryClosesMs
+
   const formatCountdown = (ms: number) => {
     if (ms <= 0) return '00:00:00'
     const totalSec = Math.floor(ms / 1000)
@@ -57,9 +61,12 @@ export default function ExamInstructionsPage() {
 
   const handleStart = async () => {
     if (!agreed) { toast.warning('Please confirm you have read the instructions first.'); return }
+    if (exam.requiresKey && !examKey.trim()) { toast.warning('Enter the exam key your instructor gave you.'); return }
     setStarting(true)
     try {
-      if (document.documentElement.requestFullscreen) {
+      if (exam.requireFullscreen === false) {
+        // This exam runs in a normal window.
+      } else if (document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen().catch(() => {})
       } else if ((document.documentElement as any).webkitRequestFullscreen) {
         await (document.documentElement as any).webkitRequestFullscreen().catch(() => {})
@@ -68,11 +75,12 @@ export default function ExamInstructionsPage() {
       // fullscreen might be triggered or handled by the attempt page modal
     }
     try {
-      const r = await api.post(`/student/exams/${examId}/start`)
+      const r = await api.post(`/student/exams/${examId}/start`, exam.requiresKey ? { examKey } : {})
       const attemptId = r.data.attemptId
       router.push(`/dashboard/student/exams/${examId}/attempt?attemptId=${attemptId}`)
     } catch (e: any) {
-      toast.error(e.response?.data?.message || 'Could not start the exam. Please try again.')
+      toast.error([e.response?.data?.message || 'Could not start the exam. Please try again.'].flat().join('. '))
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
       setStarting(false)
     }
   }
@@ -94,7 +102,7 @@ export default function ExamInstructionsPage() {
   )
 
   const hasExisting = exam.existingAttempt
-  const canStart = (!hasExisting || hasExisting.status === 'IN_PROGRESS') && !isEnded
+  const canStart = hasExisting ? hasExisting.status === 'IN_PROGRESS' : !isEnded && !entryClosed
 
   return (
     <div className="portal-page">
@@ -120,6 +128,13 @@ export default function ExamInstructionsPage() {
               <div className="ui-alert is-danger">
                 <Lock aria-hidden="true" />
                 <div><strong>Closed.</strong> The deadline was {new Date(exam.endAt).toLocaleString()}. New attempts are no longer accepted.</div>
+              </div>
+            )}
+
+            {!isEnded && !hasExisting && !!entryClosesMs && (
+              <div className={`ui-alert ${entryClosed ? 'is-danger' : 'is-warning'}`}>
+                <Lock aria-hidden="true" />
+                <div>{entryClosed ? <><strong>Entry closed.</strong> You had to start by {new Date(entryClosesMs).toLocaleString()}. Contact your instructor if you need to be let in.</> : <><strong>Start on time.</strong> You cannot enter after {new Date(entryClosesMs).toLocaleString()}.</>}</div>
               </div>
             )}
 
@@ -165,6 +180,9 @@ export default function ExamInstructionsPage() {
               {exam.tabSwitchMonitoring && (
                 <div className="ui-alert is-warning"><Eye aria-hidden="true" /><div><strong>Tab-switch monitoring.</strong> Don&apos;t switch tabs or minimise the window. Every switch is logged.</div></div>
               )}
+              {(exam.blockCopyPaste || exam.cameraCheck) && (
+                <div className="ui-alert is-warning"><Lock aria-hidden="true" /><div>{exam.blockCopyPaste && <><strong>Copy and paste is blocked.</strong> </>}{exam.cameraCheck && <><strong>Keep your camera on.</strong> Your browser will ask for permission. No photos or video are saved.</>}</div></div>
+              )}
               <div className="ui-alert is-info"><Save aria-hidden="true" /><div><strong>Auto-save.</strong> Answers are saved as you go, so refreshing the page is safe.</div></div>
             </section>
           </div>
@@ -198,6 +216,11 @@ export default function ExamInstructionsPage() {
                     </span>
                   </label>
                 )}
+                {!hasExisting && exam.requiresKey && (
+                  <label className="ui-field mt-4"><span className="ui-label">Exam key<span className="req">*</span></span>
+                    <input className="ui-input" style={{ fontFamily: 'monospace', textTransform: 'uppercase' }} autoComplete="off" maxLength={50} value={examKey} onChange={e => setExamKey(e.target.value)} />
+                    <span className="ui-hint">Your instructor will give you this.</span></label>
+                )}
                 <button
                   id="start-exam-btn"
                   onClick={hasExisting ? () => router.push(`/dashboard/student/exams/${examId}/attempt?attemptId=${hasExisting.id}`) : handleStart}
@@ -206,14 +229,14 @@ export default function ExamInstructionsPage() {
                 >
                   {starting ? <><Loader2 className="animate-spin" aria-hidden="true" /> Starting…</> : hasExisting ? <><PlayCircle aria-hidden="true" /> Resume exam</> : <>Start exam <ArrowRight aria-hidden="true" /></>}
                 </button>
-                <p className="ui-hint mt-3 text-center">The exam opens in full-screen mode.</p>
+                {exam.requireFullscreen !== false && <p className="ui-hint mt-3 text-center">The exam opens in full-screen mode.</p>}
               </>
             ) : hasExisting ? (
               <button onClick={() => router.push(`/dashboard/student/exams/${examId}/result?attemptId=${hasExisting.id}`)} className="ui-btn ui-btn-primary ui-btn-block ui-btn-lg mt-5">
                 <BarChart3 aria-hidden="true" /> View your results
               </button>
             ) : (
-              <p className="ui-card-sub mt-2">This exam is closed.</p>
+              <p className="ui-card-sub mt-2">{isEnded ? 'This exam is closed.' : 'Entry to this exam has closed.'}</p>
             )}
           </aside>
         </div>

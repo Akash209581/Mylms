@@ -1,6 +1,7 @@
+import { Transform } from 'class-transformer';
 import {
   IsString, IsOptional, IsInt, IsBoolean, IsNumber, IsEnum,
-  IsDateString, Min, Max, IsArray, IsIn, IsObject,
+  IsDateString, Min, Max, IsArray, IsIn, IsObject, IsNotEmpty, Matches, MaxLength, ValidateIf,
 } from 'class-validator';
 import { ExamStatus } from '../entities/exam.entity';
 
@@ -26,6 +27,12 @@ export class CreateExamDto {
   @IsBoolean() @IsOptional() rankingEnabled?: boolean;
   @IsBoolean() @IsOptional() tabSwitchMonitoring?: boolean;
   @IsInt() @Min(1) @Max(20) @IsOptional() maxTabSwitches?: number;
+  @ValidateIf((o) => !!o.examKey) @Matches(/^[A-Za-z0-9]{6,20}$/, { message: 'Exam key must be 6 to 20 letters or numbers' })
+  examKey?: string | null;
+  @IsInt() @Min(1) @Max(360) @IsOptional() entryWindowMinutes?: number | null;
+  @IsBoolean() @IsOptional() requireFullscreen?: boolean;
+  @IsBoolean() @IsOptional() blockCopyPaste?: boolean;
+  @IsBoolean() @IsOptional() cameraCheck?: boolean;
   @IsString() @IsOptional() timingMode?: string;
   @IsObject() @IsOptional() sectionDurations?: { A?: number; B?: number };
   @IsInt() @IsOptional() questionDurationSeconds?: number;
@@ -53,12 +60,30 @@ export class UpdateExamDto {
   @IsBoolean() @IsOptional() rankingEnabled?: boolean;
   @IsBoolean() @IsOptional() tabSwitchMonitoring?: boolean;
   @IsInt() @Min(1) @Max(20) @IsOptional() maxTabSwitches?: number;
+  @ValidateIf((o) => !!o.examKey) @Matches(/^[A-Za-z0-9]{6,20}$/, { message: 'Exam key must be 6 to 20 letters or numbers' })
+  examKey?: string | null;
+  @IsInt() @Min(1) @Max(360) @IsOptional() entryWindowMinutes?: number | null;
+  @IsBoolean() @IsOptional() requireFullscreen?: boolean;
+  @IsBoolean() @IsOptional() blockCopyPaste?: boolean;
+  @IsBoolean() @IsOptional() cameraCheck?: boolean;
   @IsString() @IsOptional() timingMode?: string;
   @IsObject() @IsOptional() sectionDurations?: { A?: number; B?: number };
   @IsInt() @IsOptional() questionDurationSeconds?: number;
   @IsArray() @IsOptional() targetBranches?: string[];
   @IsArray() @IsOptional() targetBatches?: string[];
   @IsEnum(ExamStatus) @IsOptional() status?: ExamStatus;
+}
+
+export class StartExamDto {
+  @IsString() @MaxLength(50) @IsOptional() examKey?: string;
+}
+
+export class ResetAttemptDto {
+  /** REOPEN keeps the answers, START_OVER removes the attempt, ALLOW_LATE only lifts the entry window. */
+  @IsIn(['REOPEN', 'START_OVER', 'ALLOW_LATE']) action: 'REOPEN' | 'START_OVER' | 'ALLOW_LATE';
+  @IsInt() @Min(1) @Max(360) @IsOptional() extraMinutes?: number;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString() @IsNotEmpty() @MaxLength(500) reason: string;
 }
 
 export class CloneExamDto {

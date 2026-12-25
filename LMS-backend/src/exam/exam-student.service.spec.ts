@@ -82,7 +82,7 @@ function makeService(opts: {
     examService as any,
   );
 
-  return { service, attemptRepo, examRepo, queueService, attempt, exam };
+  return { service, attemptRepo, examRepo, assignRepo, eqRepo, queueService, attempt, exam };
 }
 
 describe('ExamStudentService timer and submit', () => {
@@ -344,5 +344,49 @@ describe('ExamStudentService timer and submit', () => {
       expect(res.mcqDetails[0].blanks).toEqual(['<', '++']);
       expect(res.mcqDetails[0].correctAnswer).toBe('<, ++');
     });
+  });
+});
+
+describe('exam entry rules', () => {
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+
+  it.each([undefined, '', 'WRONG123'])('refuses to start with exam key %s', async (key) => {
+    const { service, attemptRepo } = makeService({ exam: { examKey: 'ABC234' } });
+    await expect(service.start(user, 1, key)).rejects.toThrow(ForbiddenException);
+    expect(attemptRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('accepts the key in any letter case', async () => {
+    const { service, attemptRepo } = makeService({ exam: { examKey: 'ABC234' } });
+    await service.start(user, 1, ' abc234 ');
+    expect(attemptRepo.save).toHaveBeenCalled();
+  });
+
+  it('refuses entry after the window but lets an allowed student in', async () => {
+    const { service, attemptRepo, assignRepo } = makeService({ exam: { startAt: minutesAgo(20), entryWindowMinutes: 15 } });
+    await expect(service.start(user, 1)).rejects.toThrow('Entry to this exam has closed');
+    assignRepo.findOne.mockResolvedValue({ examId: 1, studentId: 7, lateEntryAllowed: true });
+    await service.start(user, 1);
+    expect(attemptRepo.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a student resume without the key after the window closed', async () => {
+    const { service, attemptRepo, attempt } = makeService({ exam: { examKey: 'ABC234', startAt: minutesAgo(20), entryWindowMinutes: 15 } });
+    attemptRepo.find.mockResolvedValue([attempt]);
+    await expect(service.start(user, 1)).resolves.toMatchObject({ attemptId: 10 });
+  });
+
+  it('never sends the exam key to a student', async () => {
+    const { service, eqRepo } = makeService({ exam: { examKey: 'ABC234' } });
+    eqRepo.query.mockResolvedValue([]);
+    const briefing = await service.instructions(user, 1);
+    expect(briefing.requiresKey).toBe(true);
+    expect(JSON.stringify([briefing, await service.getAttempt(user, 10)])).not.toContain('ABC234');
+  });
+
+  it('does not let the browser lower the tab-switch count', async () => {
+    const { service, attemptRepo } = makeService({ attempt: { tabSwitchCount: 2, tabSwitchLog: [{}, {}] } });
+    await service.saveAnswers(user, 10, { tabSwitchCount: 0, tabSwitchLog: [] });
+    expect(attemptRepo.update).toHaveBeenCalledWith(10, expect.objectContaining({ tabSwitchCount: 2, tabSwitchLog: [{}, {}] }));
   });
 });

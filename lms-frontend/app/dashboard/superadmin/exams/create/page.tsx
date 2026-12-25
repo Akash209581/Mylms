@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import Navbar from '@/components/layout/Navbar'
 import { api } from '@/lib/api'
+import ExamSecurityFields, { DEFAULT_SECURITY, securityPayload } from '@/components/exam/ExamSecurityFields'
 import { fromLocalDatetimeInput } from '@/lib/date-utils'
 
 const steps = ['Details & Schedule', 'Settings', 'Review']
@@ -15,6 +16,7 @@ export default function CreateExamPage() {
   const [saving, setSaving] = useState(false)
   const [user, setUser] = useState<any>(null)
 
+  const [security, setSecurity] = useState(DEFAULT_SECURITY)
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -64,6 +66,7 @@ export default function CreateExamPage() {
 
       const payload = {
         ...form,
+        ...securityPayload({ ...security, entryWindowMinutes: form.startAt ? security.entryWindowMinutes : '' }),
         startAt: fromLocalDatetimeInput(form.startAt),
         endAt: fromLocalDatetimeInput(form.endAt),
         targetBranches: branches,
@@ -75,7 +78,7 @@ export default function CreateExamPage() {
       const examId = res.data.id
       router.push(`/dashboard/superadmin/exams/${examId}/questions`)
     } catch (e: any) {
-      alert(e.response?.data?.message || 'Failed to create exam')
+      alert([e.response?.data?.message || 'Failed to create exam'].flat().join('\n'))
     } finally {
       setSaving(false)
     }
@@ -338,6 +341,8 @@ export default function CreateExamPage() {
                 )}
               </div>
 
+              <ExamSecurityFields value={security} onChange={setSecurity} hasStart={!!form.startAt} />
+
               {/* Negative Marking */}
               <div className="glass-subtle rounded-xl p-4 space-y-4">
                 <div className="flex items-center justify-between">
@@ -411,6 +416,11 @@ export default function CreateExamPage() {
                   ['Target Batches', form.targetBatches || 'All Batches'],
                   ['Target Branches', form.targetBranches || 'All Branches'],
                   ['Tab-Switch Monitoring', form.tabSwitchMonitoring ? `Enabled (Max ${form.maxTabSwitches} switches)` : 'Disabled'],
+                  ['Exam Key', security.examKey || 'Not needed'],
+                  ['Entry Window', form.startAt && security.entryWindowMinutes ? `${security.entryWindowMinutes} minutes after start` : 'No limit'],
+                  ['Full Screen', security.requireFullscreen ? 'Required' : 'Not required'],
+                  ['Copy and Paste', security.blockCopyPaste ? 'Blocked' : 'Allowed'],
+                  ['Camera', security.cameraCheck ? 'On (nothing is saved)' : 'Off'],
                   ['Negative Marking', form.negativeMarking ? `Yes (−${form.negativeMarksValue} per wrong)` : 'No'],
                   ['Attempt Limit', String(form.attemptLimit)],
                   ['Show Results', form.showResults ? 'Yes' : 'No'],

@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { UserThrottlerGuard } from './common/user-throttler.guard';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -51,6 +52,8 @@ import { ExamAttempt } from './entities/exam-attempt.entity';
 import { ExamCodingSubmission } from './entities/exam-coding-submission.entity';
 
 import { MadmeetModule } from './madmeet/madmeet.module';
+import { BatchesModule } from './batches/batches.module';
+import { AssignmentsModule } from './assignments/assignments.module';
 
 @Module({
   imports: [
@@ -126,13 +129,15 @@ import { MadmeetModule } from './madmeet/madmeet.module';
     AssessmentModule,
     ExamModule,
     MadmeetModule,
+    BatchesModule,
+    AssignmentsModule,
   ],
   providers: [
     SchemaGuardService,
     KeepAliveService,
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: UserThrottlerGuard,
     },
   ],
   exports: [],

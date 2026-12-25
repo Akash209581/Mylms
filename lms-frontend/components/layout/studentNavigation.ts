@@ -1,7 +1,11 @@
-import { Award, BookOpen, Bookmark, CircleCheck, ClipboardList, Code2, Flame, GraduationCap, LayoutDashboard, Medal, MessageCircle, Settings, Trophy } from 'lucide-react'
+import { Award, BookOpen, Bookmark, CalendarDays, CircleCheck, ClipboardList, Code2, Flame, GraduationCap, LayoutDashboard, ListChecks, NotebookPen, Medal, MessageCircle, Settings, Trophy, Vote } from 'lucide-react'
 
 export const studentNavigation = [
   { label: 'Overview', href: '/dashboard/student', icon: LayoutDashboard },
+  { label: 'My Classes', href: '/dashboard/student/classes', icon: CalendarDays },
+  { label: 'Assignments', href: '/dashboard/student/assignments', icon: NotebookPen },
+  { label: 'Practice', href: '/dashboard/student/practice', icon: ListChecks },
+  { label: 'Class Polls', href: '/dashboard/student/polls', icon: Vote },
   { label: 'Practice IDE', href: '/dashboard/student/ide', icon: Code2 },
   { label: 'Exams & Tests', href: '/dashboard/student/exams', icon: ClipboardList },
   { label: 'Grades', href: '/dashboard/student/grades', icon: Medal },

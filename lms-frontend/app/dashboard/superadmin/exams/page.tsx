@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Sidebar from '@/components/layout/Sidebar'
 import Navbar from '@/components/layout/Navbar'
 import { api } from '@/lib/api'
+import ExamSecurityFields, { DEFAULT_SECURITY, securityFromExam, securityPayload } from '@/components/exam/ExamSecurityFields'
 import { toLocalDatetimeInput, fromLocalDatetimeInput } from '@/lib/date-utils'
 
 const statusColors: Record<string, string> = {
@@ -37,6 +38,7 @@ export default function ExamListPage() {
     showCorrectAnswers: true,
     showExplanations: true,
   })
+  const [security, setSecurity] = useState(DEFAULT_SECURITY)
   const [savingEdit, setSavingEdit] = useState(false)
   const [editMsg, setEditMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
@@ -93,6 +95,7 @@ export default function ExamListPage() {
 
   const openEditModal = (exam: any) => {
     setEditingExam(exam)
+    setSecurity(securityFromExam(exam))
     setEditMsg(null)
     setEditForm({
       title: exam.title || '',
@@ -120,6 +123,7 @@ export default function ExamListPage() {
       const batches = editForm.targetBatches ? editForm.targetBatches.split(',').map(s => s.trim()).filter(Boolean) : undefined
 
       await api.put(`/exams/${editingExam.id}`, {
+        ...securityPayload({ ...security, entryWindowMinutes: editForm.startAt ? security.entryWindowMinutes : '' }),
         title: editForm.title,
         durationMinutes: Number(editForm.durationMinutes),
         startAt: fromLocalDatetimeInput(editForm.startAt),
@@ -137,7 +141,7 @@ export default function ExamListPage() {
       await loadExams()
       setTimeout(() => setEditingExam(null), 1000)
     } catch (err: any) {
-      setEditMsg({ type: 'error', text: err?.response?.data?.message || 'Failed to update exam' })
+      setEditMsg({ type: 'error', text: [err?.response?.data?.message || 'Failed to update exam'].flat().join('. ') })
     } finally {
       setSavingEdit(false)
     }
@@ -367,6 +371,13 @@ export default function ExamListPage() {
                           </button>
                           <span className="role-text-muted">|</span>
                           <button
+                            onClick={() => router.push(`${examBase}/${exam.id}/access`)}
+                            className="text-xs font-semibold text-[var(--accent-text)] hover:underline"
+                          >
+                            Attempts
+                          </button>
+                          <span className="role-text-muted">|</span>
+                          <button
                             onClick={() => router.push(`${examBase}/${exam.id}/analytics`)}
                             className="text-xs font-semibold text-[var(--accent-text)] hover:underline"
                           >
@@ -535,6 +546,8 @@ export default function ExamListPage() {
                     <option value="ARCHIVED">ARCHIVED</option>
                   </select>
                 </div>
+
+                <ExamSecurityFields value={security} onChange={setSecurity} hasStart={!!editForm.startAt} />
 
                 <div className="space-y-2 pt-1">
                   <label className="flex items-center justify-between text-sm">

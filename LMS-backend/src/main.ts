@@ -36,6 +36,8 @@ async function bootstrap() {
     console.warn('[DB] DATABASE_URL is not a valid URL. Connection may fail at startup.');
   }
   const app = await NestFactory.create(AppModule);
+  // nginx runs on this machine; only it may tell us the visitor's real address.
+  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback');
   if (compression) {
     app.use(compression());
   }

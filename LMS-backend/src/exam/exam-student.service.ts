@@ -13,7 +13,7 @@ import { Question, QuestionType } from '../entities/question.entity';
 import { UserRole } from '../entities/user.entity';
 import { SaveMcqAnswersDto, RunCodeDto, SubmitExamDto, UnlockHintDto } from './exam.dto';
 import { ExamRunnerService } from './exam-runner.service';
-import { ExamService } from './exam.service';
+import { ExamService, normalizeExamKey } from './exam.service';
 import { CompilerQueueService } from '../compiler/compiler-queue.service';
 import { CodeJobPayload } from '../compiler/compiler.constants';
 import { isMcqCorrect, normalizeMcqLetter, optionTextForLetter } from '../common/mcq-answer.util';
@@ -27,13 +27,16 @@ function isPublicTestCase(tc: any): boolean {
   return true;
 }
 
-function publicTestCases(allCases: any[]): any[] {
+export function publicTestCases(allCases: any[]): any[] {
   if (!allCases?.length) return [];
   const hasFlags = allCases.some((tc: any) => typeof tc?.isHidden === 'boolean' || typeof tc?.isPublic === 'boolean');
   if (hasFlags) return allCases.filter(isPublicTestCase);
   const limit = Math.max(1, Math.floor(allCases.length / 2));
   return allCases.slice(0, limit);
 }
+
+const longerLog = <T>(saved?: T[] | null, sent?: T[] | null): T[] =>
+  (sent?.length || 0) > (saved?.length || 0) ? sent! : saved || [];
 
 function shuffleList<T>(arr: T[]): T[] {
   const result = [...arr];
@@ -411,13 +414,18 @@ export class ExamStudentService {
       showResults: exam.showResults,
       rankingEnabled: exam.rankingEnabled,
       sections,
+      requiresKey: !!exam.examKey,
+      entryClosesAt: await this.entryClosesAt(user, exam),
+      requireFullscreen: exam.requireFullscreen !== false,
+      blockCopyPaste: exam.blockCopyPaste !== false,
+      cameraCheck: exam.cameraCheck !== false,
       existingAttempt: existing ? { id: existing.id, status: existing.status } : null,
     };
   }
 
   // ─── Start Attempt ────────────────────────────────────────────────────────
 
-  async start(user: RequestUser, examId: number) {
+  async start(user: RequestUser, examId: number, examKey?: string) {
     await this.examService.syncExamStatuses();
     const exam = await this.getAssignedExam(user, examId);
     const now = new Date();
@@ -447,6 +455,12 @@ export class ExamStudentService {
 
     if (attempts.length >= exam.attemptLimit)
       throw new ConflictException('Attempt limit reached');
+
+    const entryClosesAt = await this.entryClosesAt(user, exam);
+    if (entryClosesAt && now > entryClosesAt)
+      throw new ForbiddenException('Entry to this exam has closed. Contact your instructor if you need to be let in.');
+    if (exam.examKey && normalizeExamKey(examKey) !== exam.examKey)
+      throw new ForbiddenException('That exam key is not correct');
 
     const deadline = this.computeDeadline(exam);
 
@@ -538,8 +552,9 @@ export class ExamStudentService {
     if (dto.faceCoveragePercent !== undefined) updatePayload.faceCoveragePercent = dto.faceCoveragePercent;
     if (dto.faceViolationsCount !== undefined) updatePayload.faceViolationsCount = dto.faceViolationsCount;
     if (dto.inactivityDurationSeconds !== undefined) updatePayload.inactivityDurationSeconds = dto.inactivityDurationSeconds;
-    if (dto.tabSwitchCount !== undefined) updatePayload.tabSwitchCount = dto.tabSwitchCount;
-    if (dto.tabSwitchLog) updatePayload.tabSwitchLog = dto.tabSwitchLog;
+    // Sent by the student's browser, so it may only ever add violations.
+    if (dto.tabSwitchCount !== undefined) updatePayload.tabSwitchCount = Math.max(attempt.tabSwitchCount || 0, dto.tabSwitchCount);
+    if (dto.tabSwitchLog) updatePayload.tabSwitchLog = longerLog(attempt.tabSwitchLog, dto.tabSwitchLog);
 
     await this.attemptRepo.update(attemptId, updatePayload);
     return { saved: true, serverTime: new Date().toISOString() };
@@ -630,9 +645,9 @@ export class ExamStudentService {
     const maxAllowed = exam?.maxTabSwitches ?? 3;
     if (count >= maxAllowed) {
       await this.submitAttempt(user, attemptId, { reason: 'TAB_SWITCH', tabSwitchCount: count, tabSwitchLog });
-      return { count, autoSubmit: true, submitted: true };
+      return { count, maxAllowed, autoSubmit: true, submitted: true };
     }
-    return { count, autoSubmit: false, submitted: false };
+    return { count, maxAllowed, autoSubmit: false, submitted: false };
   }
 
   async unlockHint(user: RequestUser, attemptId: number, dto: UnlockHintDto) {
@@ -802,8 +817,8 @@ export class ExamStudentService {
         faceCoveragePercent: dto?.faceCoveragePercent ?? attempt.faceCoveragePercent ?? 100,
         faceViolationsCount: dto?.faceViolationsCount ?? attempt.faceViolationsCount ?? 0,
         inactivityDurationSeconds: dto?.inactivityDurationSeconds ?? attempt.inactivityDurationSeconds ?? 0,
-        tabSwitchCount: dto?.tabSwitchCount ?? attempt.tabSwitchCount ?? 0,
-        tabSwitchLog: dto?.tabSwitchLog ?? attempt.tabSwitchLog ?? [],
+        tabSwitchCount: Math.max(attempt.tabSwitchCount || 0, dto?.tabSwitchCount ?? 0),
+        tabSwitchLog: longerLog(attempt.tabSwitchLog, dto?.tabSwitchLog),
         autoSubmittedReason: reason || null,
       })
       .where('id = :id AND status = :status', { id: attemptId, status: AttemptStatus.IN_PROGRESS })
@@ -969,6 +984,14 @@ export class ExamStudentService {
     return attempt;
   }
 
+  /** When this student can no longer enter, or null when there is no such limit for them. */
+  private async entryClosesAt(user: RequestUser, exam: Exam): Promise<Date | null> {
+    if (!exam.entryWindowMinutes || !exam.startAt) return null;
+    const assignment = await this.assignRepo.findOne({ where: { examId: exam.id, studentId: user.sub } });
+    if (assignment?.lateEntryAllowed) return null;
+    return new Date(new Date(exam.startAt).getTime() + exam.entryWindowMinutes * 60_000);
+  }
+
   private computeDeadline(exam: Exam): Date {
     const fromDuration = new Date(Date.now() + exam.durationMinutes * 60 * 1000);
     if (exam.endAt && new Date(exam.endAt).getTime() < fromDuration.getTime()) {
@@ -1080,6 +1103,9 @@ export class ExamStudentService {
       negativeMarking: exam.negativeMarking,
       tabSwitchMonitoring: exam.tabSwitchMonitoring,
       maxTabSwitches: exam.maxTabSwitches ?? 3,
+      requireFullscreen: exam.requireFullscreen !== false,
+      blockCopyPaste: exam.blockCopyPaste !== false,
+      cameraCheck: exam.cameraCheck !== false,
       timingMode: exam.timingMode || 'TOTAL',
       sectionDurations: exam.sectionDurations,
       questionDurationSeconds: exam.questionDurationSeconds,

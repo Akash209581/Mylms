@@ -9,12 +9,13 @@ import { RolesGuard } from '../common/roles.guard';
 import { Roles } from '../common/roles.decorator';
 import { UserRole } from '../entities/user.entity';
 import { ExamService } from './exam.service';
+import { ExamAccessService } from './exam-access.service';
 import { ExamAnalyticsService } from './exam-analytics.service';
 import { ExamExcelService } from './exam-excel.service';
 import {
   CreateExamDto, UpdateExamDto, AddManyExamQuestionsDto,
   AssignStudentsDto, AssignCollegesDto, ImportMcqConfirmDto,
-  CloneExamDto, UpdateQuestionMarksDto, UpdateQuestionHintSettingsDto,
+  CloneExamDto, UpdateQuestionMarksDto, UpdateQuestionHintSettingsDto, ResetAttemptDto,
 } from './exam.dto';
 
 @Controller('exams')
@@ -25,6 +26,7 @@ export class ExamController {
     private readonly service: ExamService,
     private readonly analytics: ExamAnalyticsService,
     private readonly excel: ExamExcelService,
+    private readonly access: ExamAccessService,
   ) {}
 
   // ─── CRUD ─────────────────────────────────────────────────────────────────
@@ -210,6 +212,21 @@ export class ExamController {
   @Get(':id/attempts')
   attempts(@Request() req, @Param('id', ParseIntPipe) id: number) {
     return this.service.listAttempts(req.user, id);
+  }
+
+  @Get(':id/access')
+  accessOverview(@Request() req, @Param('id', ParseIntPipe) id: number) {
+    return this.access.overview(req.user, id);
+  }
+
+  @Post(':id/students/:studentId/reset')
+  resetAttempt(
+    @Request() req,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('studentId', ParseIntPipe) studentId: number,
+    @Body() dto: ResetAttemptDto,
+  ) {
+    return this.access.reset(req.user, id, studentId, dto);
   }
 
   // ─── Analytics ────────────────────────────────────────────────────────────

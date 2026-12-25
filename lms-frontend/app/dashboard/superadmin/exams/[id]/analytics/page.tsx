@@ -88,10 +88,12 @@ export default function ExamAnalyticsPage() {
     }
   }
 
+  const cameraUsed = exam?.cameraCheck !== false
+
   const exportCsv = () => {
     const header = [
       'Rank', 'Name', 'Email', 'Reg No', 'MCQ Score', 'Coding Score', 'Total',
-      'Passed', 'Time (min)', 'Wrong Submissions', 'Face Coverage %',
+      'Passed', 'Time (min)', 'Wrong Submissions', 'Camera on %',
       'Inactivity Duration', 'Tab switches', 'Auto-submit reason'
     ]
     const rows = students.map(s => [
@@ -100,7 +102,7 @@ export default function ExamAnalyticsPage() {
       s.passed ? 'PASS' : 'FAIL',
       s.timeTakenMinutes != null ? Math.round(s.timeTakenMinutes) : '',
       s.wrongSubmissionsCount ?? 0,
-      `${Number(s.faceCoveragePercent ?? 100).toFixed(1)}%`,
+      cameraUsed ? `${Number(s.faceCoveragePercent ?? 100).toFixed(1)}%` : 'Not used',
       formatSeconds(s.inactivityDurationSeconds),
       s.tabSwitchCount ?? 0,
       s.autoSubmittedReason || '',
@@ -173,14 +175,14 @@ export default function ExamAnalyticsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="stat-card border-l-4 border-l-indigo-500">
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs role-text-muted font-semibold uppercase tracking-wider">Avg Face Coverage</span>
+              <span className="text-xs role-text-muted font-semibold uppercase tracking-wider">Avg Camera On</span>
               <span className="text-lg">📷</span>
             </div>
             <p className="text-2xl font-bold text-slate-900">
-              {overview?.avgFaceCoverage != null ? `${overview.avgFaceCoverage}%` : '100%'}
+              {!cameraUsed ? 'Not used' : overview?.avgFaceCoverage != null ? `${overview.avgFaceCoverage}%` : '100%'}
             </p>
             <p className="text-[11px] text-slate-500 mt-1">
-              {overview?.totalFaceViolations || 0} total face anomalies recorded
+              {overview?.totalFaceViolations || 0} times the camera was off or covered
             </p>
           </div>
 
@@ -273,7 +275,7 @@ export default function ExamAnalyticsPage() {
               <table className="role-data-table w-full">
                 <thead>
                   <tr className="border-b" style={{ borderColor: 'rgba(255,255,255,0.08)' }}>
-                    {['Rank', 'Name', 'Email', 'MCQ', 'Coding', 'Total', 'Passed', 'Wrong Runs', 'Face Cov.', 'Inactivity', 'Tab Switches', 'Actions'].map(h => (
+                    {['Rank', 'Name', 'Email', 'MCQ', 'Coding', 'Total', 'Passed', 'Wrong Runs', 'Camera On', 'Inactivity', 'Tab Switches', 'Actions'].map(h => (
                       <th key={h} className="text-left text-xs font-semibold role-text-muted py-4 px-4">{h}</th>
                     ))}
                   </tr>
@@ -308,11 +310,11 @@ export default function ExamAnalyticsPage() {
                         </td>
                         <td className="py-3 px-4">
                           <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                            faceCov >= 90 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                            !cameraUsed ? 'text-slate-500' : faceCov >= 90 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                             faceCov >= 75 ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                             'bg-rose-50 text-rose-700 border border-rose-200'
                           }`}>
-                            {faceCov.toFixed(0)}%
+                            {cameraUsed ? `${faceCov.toFixed(0)}%` : 'Not used'}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-xs role-text-muted">
@@ -496,11 +498,11 @@ export default function ExamAnalyticsPage() {
                   </div>
 
                   <div className="p-3 bg-slate-50 dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10">
-                    <span className="text-xs text-slate-600 dark:text-slate-400 font-semibold block">Face Coverage</span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400 font-semibold block">Camera On</span>
                     <strong className="text-xl font-bold text-slate-900 dark:text-white">
-                      {Number(selectedStudent.faceCoveragePercent ?? 100).toFixed(0)}%
+                      {cameraUsed ? `${Number(selectedStudent.faceCoveragePercent ?? 100).toFixed(0)}%` : 'Not used'}
                     </strong>
-                    <span className="text-[10px] text-slate-500 block">{selectedStudent.faceViolationsCount || 0} violations</span>
+                    <span className="text-[10px] text-slate-500 block">{cameraUsed ? `${selectedStudent.faceViolationsCount || 0} times off or covered` : 'Camera was not required'}</span>
                   </div>
 
                   <div className="p-3 bg-slate-50 dark:bg-white/5 rounded-2xl border border-slate-200 dark:border-white/10">

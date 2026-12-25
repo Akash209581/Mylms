@@ -63,6 +63,9 @@ interface Attempt {
   durationMinutes: number
   negativeMarking: boolean
   tabSwitchMonitoring: boolean
+  requireFullscreen?: boolean
+  blockCopyPaste?: boolean
+  cameraCheck?: boolean
   tabSwitchCount?: number
   totalMarks: number
   passingMarks: number
@@ -174,7 +177,11 @@ export default function ExamAttemptPage() {
   }, [])
 
   // Webcam Initialization & Teardown
+  const cameraCheck = !!attempt && attempt.cameraCheck !== false
+  const blockCopyPaste = !!attempt && attempt.blockCopyPaste !== false
+  const requireFullscreen = attempt?.requireFullscreen !== false
   useEffect(() => {
+    if (!cameraCheck) return
     let active = true
     const initCamera = async () => {
       try {
@@ -217,10 +224,11 @@ export default function ExamAttemptPage() {
         mediaStreamRef.current = null
       }
     }
-  }, [])
+  }, [cameraCheck])
 
   // Face Presence & Coverage Tracking via Frame Luminance & Motion Sampling
   useEffect(() => {
+    if (!cameraCheck) return
     const checkInterval = setInterval(() => {
       if (document.visibilityState !== 'visible') return
       faceChecksRef.current += 1
@@ -274,14 +282,16 @@ export default function ExamAttemptPage() {
     }, 4000)
 
     return () => clearInterval(checkInterval)
-  }, [cameraActive, cameraError])
+  }, [cameraActive, cameraError, cameraCheck])
 
   const getTelemetryPayload = () => {
     const totalChecks = faceChecksRef.current || 1
     const faceCoveragePercent = Math.min(100, Math.max(0, parseFloat(((faceDetectedChecksRef.current / totalChecks) * 100).toFixed(1))))
     return {
-      faceCoveragePercent: isNaN(faceCoveragePercent) ? 100 : faceCoveragePercent,
-      faceViolationsCount: faceViolationsRef.current,
+      ...(cameraCheck ? {
+        faceCoveragePercent: isNaN(faceCoveragePercent) ? 100 : faceCoveragePercent,
+        faceViolationsCount: faceViolationsRef.current,
+      } : {}),
       inactivityDurationSeconds: inactivitySecondsRef.current,
       tabSwitchLog: tabSwitchLogRef.current,
     }
@@ -331,14 +341,15 @@ export default function ExamAttemptPage() {
     }
   }
 
-  // Global paste, context menu, and Ctrl+V / Cmd+V disable (zero overhead, capture phase)
+  // Copy, cut, paste, drag and context menu are blocked in the capture phase, before the editor sees them
   useEffect(() => {
-    const handlePaste = (e: ClipboardEvent) => {
+    if (!blockCopyPaste) return
+    const handleClipboard = (e: Event) => {
       e.preventDefault()
       e.stopPropagation()
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V' || e.code === 'KeyV')) {
+      if ((e.ctrlKey || e.metaKey) && (['v', 'c', 'x'].includes(e.key.toLowerCase()) || ['KeyV', 'KeyC', 'KeyX'].includes(e.code))) {
         e.preventDefault()
         e.stopPropagation()
       }
@@ -347,16 +358,17 @@ export default function ExamAttemptPage() {
       e.preventDefault()
     }
 
-    window.addEventListener('paste', handlePaste, true)
+    const events = ['paste', 'copy', 'cut', 'dragstart', 'drop']
+    events.forEach(name => window.addEventListener(name, handleClipboard, true))
     window.addEventListener('keydown', handleKeyDown, true)
     window.addEventListener('contextmenu', handleContextMenu, true)
 
     return () => {
-      window.removeEventListener('paste', handlePaste, true)
+      events.forEach(name => window.removeEventListener(name, handleClipboard, true))
       window.removeEventListener('keydown', handleKeyDown, true)
       window.removeEventListener('contextmenu', handleContextMenu, true)
     }
-  }, [])
+  }, [blockCopyPaste])
 
   // Prevent going back or accidental exit while writing test/exam
   useEffect(() => {
@@ -986,6 +998,7 @@ export default function ExamAttemptPage() {
                   isMarkedForReview={markedReview.includes(currentQuestion.id)}
                   onToggleReview={() => toggleReview(currentQuestion.id)}
                   onUnlockHint={handleUnlockHint}
+                  blockPaste={blockCopyPaste}
                 />
               )}
             </>
@@ -1047,7 +1060,7 @@ export default function ExamAttemptPage() {
       />
 
       {/* ── 5. Compulsory Fullscreen Enforcement Modal ── */}
-      {!isFullscreen && (
+      {requireFullscreen && !isFullscreen && (
         <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center select-none">
           <div className="max-w-md w-full bg-slate-900 border border-indigo-500/40 rounded-2xl p-8 shadow-2xl shadow-indigo-950/60 space-y-6">
             <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center mx-auto text-3xl">
@@ -1059,9 +1072,9 @@ export default function ExamAttemptPage() {
                 This examination is conducted in mandatory full screen mode. Leaving full screen or switching applications is strictly monitored.
               </p>
             </div>
-            <div className="p-3.5 bg-slate-950/80 rounded-xl border border-slate-800 text-xs text-amber-300 font-medium">
-              ⚠️ Clipboard paste (Ctrl+V) and right-click are disabled during this exam.
-            </div>
+            {blockCopyPaste && <div className="p-3.5 bg-slate-950/80 rounded-xl border border-slate-800 text-xs text-amber-300 font-medium">
+              ⚠️ Copy, paste and right-click are disabled during this exam.
+            </div>}
             <button
               onClick={enterFullscreen}
               className="w-full py-3 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold text-sm transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2"
@@ -1132,7 +1145,7 @@ export default function ExamAttemptPage() {
       )}
 
       {/* ── 7. Floating Candidate Proctoring Webcam Widget ── */}
-      <div className="fixed bottom-16 right-4 z-40 select-none">
+      {cameraCheck && <div className="fixed bottom-16 right-4 z-40 select-none">
         {isProctorMinimized ? (
           <button
             type="button"
@@ -1195,7 +1208,7 @@ export default function ExamAttemptPage() {
               {cameraActive && (
                 <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-[10px] font-medium px-2 py-0.5 rounded bg-black/60 backdrop-blur border border-white/10">
                   <span className={faceDetected ? 'text-emerald-300' : 'text-amber-300 animate-pulse'}>
-                    {faceDetected ? '● Face in frame' : '⚠️ Adjust position'}
+                    {faceDetected ? '● Camera on' : '⚠️ Camera covered'}
                   </span>
                   <span className="text-slate-400 text-[9px]">Live</span>
                 </div>
@@ -1203,7 +1216,7 @@ export default function ExamAttemptPage() {
             </div>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   )
 }
